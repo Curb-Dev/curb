@@ -657,24 +657,32 @@ export async function watchTick(ctx: OpsContext, guardian: TxSender | null): Pro
           // before acting on it (the fresh-head read below threw, say on a
           // provider's 429). That pass sent no veto and no page; a later pass
           // must, or a forged root nobody else checks becomes payable.
+          // Its page is raised before anything that can throw, so a mismatch
+          // never paged is one whose judging pass stopped: only then (or
+          // frozen) is a veto owed here, not for a root vetoed this pass that
+          // a lagging provider still shows pending.
           const open = f.frozen || latest.timestamp < P.payableAt;
           const why = reasons[key] ?? REASONS.RECOMPUTE;
           const mk = `mismatch:${d}:${P.epoch}`;
-          if (open && store.get<Record<string, number>>('alertsSent', {})[mk] === undefined) {
+          const paged = store.get<Record<string, number>>('alertsSent', {})[mk] !== undefined;
+          if (!paged) {
             await ctx.alerts.raise({
               key: mk,
               severity: 'page',
-              title: `Epoch ${P.epoch} does NOT verify - veto it`,
-              text: `${why}: judged in an earlier pass that stopped before it could act on it. ${guardian ? 'The guardian vetoes it now.' : 'Veto it.'}`,
+              title: open ? `Epoch ${P.epoch} does NOT verify - veto it` : `Epoch ${P.epoch} does NOT verify and is no longer vetoable`,
+              text: `${why}: judged in an earlier pass that stopped before it could act on it. ${open ? (guardian ? 'The guardian vetoes it now.' : 'Veto it.') : 'Freeze, then work out what the active root pays.'}`,
               distributor: d,
-              calls: readyCalls(cfg.distributorFactory, [{ d, epoch: P.epoch }], why, true),
+              calls: readyCalls(cfg.distributorFactory, open ? [{ d, epoch: P.epoch }] : [], why, true),
             });
           }
-          if (guardian && open && !store.get<Record<string, Owed>>('owedVetoes', {})[key]) {
+          let owedNow = false;
+          if (guardian && open && (f.frozen || !paged) && !store.get<Record<string, Owed>>('owedVetoes', {})[key]) {
             oweVeto(ctx, { d, epoch: P.epoch, reason: why, payableAt: P.payableAt, since: Math.floor(ctx.now() / 1000) });
-            if (!holds) await settleOwed(ctx, guardian, rep);
+            if (why === REASONS.INVALID && !holds) oweFreeze(ctx, 'a file with the on-chain hash that does not match its own root');
+            owedNow = true;
           }
           await tooMany();
+          if (owedNow && !holds) await settleOwed(ctx, guardian!, rep);
           continue;
         }
         let res: VerifyResult;
@@ -727,9 +735,12 @@ export async function watchTick(ctx: OpsContext, guardian: TxSender | null): Pro
             // freeze on a repeat, or on anything plainly malicious: only
             // bytes that match the on-chain hash and still fail their own
             // root. Frozen with an unfreeze announced is no freeze that holds.
+            // The malicious freeze is owed before the repeat read, which can
+            // throw: the root, vetoed, would not come back to owe it later.
             const malicious = res.reason === REASONS.INVALID;
-            const repeat = cfg.guardian.freezeOnRepeat && (await hadEarlierRepeatVeto(ctx, d, latest, safe.number));
-            if ((malicious || repeat) && !holds) oweFreeze(ctx, malicious ? 'a file with the on-chain hash that does not match its own root' : 'a repeated mismatch');
+            if (malicious && !holds) oweFreeze(ctx, 'a file with the on-chain hash that does not match its own root');
+            const repeat = !malicious && cfg.guardian.freezeOnRepeat && (await hadEarlierRepeatVeto(ctx, d, latest, safe.number));
+            if (repeat && !holds) oweFreeze(ctx, 'a repeated mismatch');
           }
           await tooMany();
           // the veto goes out the moment its root is judged, with any others

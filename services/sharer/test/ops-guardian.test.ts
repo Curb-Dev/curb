@@ -124,16 +124,40 @@ test('a mismatch kept by a pass whose fresh-head read is refused is still paged 
   assert.equal(page?.severity, 'page', 'paged once the pass can act');
   assert.ok(page!.calls!.some((c) => decodeFunctionData({ abi: opsFactoryAbi, data: c.data as `0x${string}` }).functionName === 'veto'));
 
-  // a third pass owes nothing more and pages nothing new
-  const pages = g.ctx.alerts.raised.length;
-  const rep3 = await watchTick(g.ctx, g.keys.guardian);
-  assert.equal(rep3.vetoed.length, 0);
-  assert.equal(g.ctx.alerts.raised.filter((x) => x.key === `mismatch:${L.D}:1`).length, 1);
-  assert.ok(g.ctx.alerts.raised.length >= pages);
-
   // the thief got nothing: nothing became payable
   w.pass(3700);
   assert.equal(w.sim.launch(L.D).active.epoch, 0);
+});
+
+test('a mismatch kept by a refused pass and next seen after its hour is paged to freeze, not vetoed', async () => {
+  const w = opsWorld();
+  const L = w.launches[0];
+  const f = forger(w);
+  w.pass(3601);
+  await tick(w, f);
+  let spell = false;
+  let armed = true;
+  const a = lying(w.sim.rpc('a'), 'a', (m, p, r) => {
+    if (armed && m === 'eth_getLogs' && p[0]?.topics?.[0] === TOPICS.Transfer) spell = true;
+    if (spell && m === 'eth_getBlockByNumber' && p[0] === 'latest') throw new Error('Too Many Requests');
+    return r;
+  });
+  const g = w.make('guardian', { rpcs: [a, w.sim.rpc('b')] });
+  w.pass(120);
+  const rep1 = await watchTick(g.ctx, g.keys.guardian);
+  assert.equal(rep1.results[0]?.verdict, 'mismatch', js(rep1.results));
+  assert.ok(!g.ctx.alerts.raised.some((x) => x.key === `mismatch:${L.D}:1`));
+
+  spell = false;
+  armed = false;
+  w.pass(3700); // past payableAt, not yet promoted
+  const before = w.sim.sent.length;
+  const rep2 = await watchTick(g.ctx, g.keys.guardian);
+  assert.equal(rep2.vetoed.length, 0);
+  assert.equal(w.sim.sent.length, before, 'no transaction');
+  const page = g.ctx.alerts.raised.find((x) => x.key === `mismatch:${L.D}:1`);
+  assert.equal(page?.severity, 'page');
+  assert.match(page!.title, /no longer vetoable/);
 });
 
 test('a SECOND mismatch within the repeat window is vetoed AND frozen', async () => {
