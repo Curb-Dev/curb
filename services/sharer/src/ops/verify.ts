@@ -582,12 +582,16 @@ export async function watchTick(ctx: OpsContext, guardian: TxSender | null): Pro
       for (const k of Object.keys(m)) if (!inForce.has(k)) delete m[k];
     });
 
-    // ---- 3. the pending roots: those never judged first, then those found
+    // ---- 3. the pending roots: mismatches judged before first (they need no
+    // check, only their veto), then those never judged, then those found
     // unverifiable before, and among each the one whose hour ends first
     // first. Their checks have a budget of their own, counted from here.
     tChecks = performance.now();
     const byHour = (a: Roots, b: Roots) => (a.pending!.payableAt < b.pending!.payableAt ? -1 : a.pending!.payableAt > b.pending!.payableAt ? 1 : 0);
-    const judgedBefore = (v: Roots): number => (verified[`${v.d}:${v.pending!.epoch}`] === undefined ? 0 : 1);
+    const judgedBefore = (v: Roots): number => {
+      const was = verified[`${v.d}:${v.pending!.epoch}`];
+      return was === 'mismatch' ? -1 : was === undefined ? 0 : 1;
+    };
     const pending = views.filter((v) => v.pending).sort((a, b) => judgedBefore(a) - judgedBefore(b) || byHour(a, b));
     // when each pending root was first found unverifiable (chain time): its grace runs from there
     const since = store.get<Record<string, number>>('unverifiedSince', {});
@@ -600,6 +604,17 @@ export async function watchTick(ctx: OpsContext, guardian: TxSender | null): Pro
     const bad = new Set<string>();
     let holds = f.frozen && f.pendingUnfreezeAt === 0n;
     let fzNow = { frozen: f.frozen, unfreezeAt: f.pendingUnfreezeAt };
+    // repeat questions an earlier pass could not answer (its read threw)
+    if (guardian) {
+      for (const [key, q] of Object.entries(store.get<Record<string, RepeatAsk>>('repeatAsks', {}))) {
+        try {
+          await answerRepeat(ctx, key, q, latest.number, safe.number, holds);
+        } catch (e) {
+          rep.ok = false;
+          rep.errors.push(`${q.d}: whether epoch ${q.epoch}'s mismatch repeats an earlier veto: ${errorText(e)}`);
+        }
+      }
+    }
     // A PENDING ROOT'S CHECK ENDS WHILE ITS VETO CAN STILL LAND: at
     // guardian.checkTimeoutSec, or guardian.vetoLandingSec before the root
     // can become payable, whichever comes first. The publisher chooses the
@@ -677,9 +692,13 @@ export async function watchTick(ctx: OpsContext, guardian: TxSender | null): Pro
           }
           let owedNow = false;
           if (guardian && open && (f.frozen || !paged) && !store.get<Record<string, Owed>>('owedVetoes', {})[key]) {
+            // the judging pass stopped before its freeze decisions too: made here
+            const askRepeat = !paged && why !== REASONS.INVALID && cfg.guardian.freezeOnRepeat;
+            if (askRepeat) store.update<Record<string, RepeatAsk>>('repeatAsks', {}, (m) => void (m[key] = { d, epoch: String(P.epoch), at: Number(latest.timestamp) }));
             oweVeto(ctx, { d, epoch: P.epoch, reason: why, payableAt: P.payableAt, since: Math.floor(ctx.now() / 1000) });
             if (why === REASONS.INVALID && !holds) oweFreeze(ctx, 'a file with the on-chain hash that does not match its own root');
             owedNow = true;
+            if (askRepeat) await answerRepeat(ctx, key, { d, epoch: String(P.epoch), at: Number(latest.timestamp) }, latest.number, safe.number, holds);
           }
           await tooMany();
           if (owedNow && !holds) await settleOwed(ctx, guardian!, rep);
@@ -701,6 +720,12 @@ export async function watchTick(ctx: OpsContext, guardian: TxSender | null): Pro
         rep.results.push(res);
         log.info('epoch checked', { distributor: d, epoch: P.epoch, verdict: res.verdict, reason: res.reason, problems: res.problems.slice(0, 5) });
         keep(key, res);
+        // what needs no decision goes out before the fresh-head read, which
+        // can throw: a root kept 'ok' is not checked again to say it later
+        if (res.verdict === 'ok') {
+          delete since[key];
+          for (const c of res.copies) if (!c.ok) await raiseCopyBad(ctx, d, P.epoch, P.contentHash, c);
+        }
 
         // decided on a fresh head: the check may have taken minutes
         const now = await commonHead(ctx.readers, 'latest');
@@ -717,10 +742,7 @@ export async function watchTick(ctx: OpsContext, guardian: TxSender | null): Pro
         }
         const vetoable = still && (now.timestamp < P.payableAt || frozenNow);
         const left = Number(P.payableAt - now.timestamp);
-        if (res.verdict === 'ok') {
-          delete since[key];
-          for (const c of res.copies) if (!c.ok) await raiseCopyBad(ctx, d, P.epoch, P.contentHash, c);
-        } else if (res.verdict === 'mismatch') {
+        if (res.verdict === 'mismatch') {
           if (still) bad.add(key);
           await ctx.alerts.raise({
             key: `mismatch:${d}:${P.epoch}`,
@@ -731,23 +753,26 @@ export async function watchTick(ctx: OpsContext, guardian: TxSender | null): Pro
             calls: readyCalls(cfg.distributorFactory, vetoable ? [{ d, epoch: P.epoch }] : [], res.reason!, true),
           });
           if (guardian && vetoable) {
-            oweVeto(ctx, { d, epoch: P.epoch, reason: res.reason!, payableAt: P.payableAt, since: Math.floor(ctx.now() / 1000) });
             // freeze on a repeat, or on anything plainly malicious: only
             // bytes that match the on-chain hash and still fail their own
             // root. Frozen with an unfreeze announced is no freeze that holds.
-            // The malicious freeze is owed before the repeat read, which can
-            // throw: the root, vetoed, would not come back to owe it later.
+            // Both are owed before the repeat read, which can throw: the
+            // root, vetoed, would not come back to owe them later. The repeat
+            // question is kept (flushed with the veto) until it is answered,
+            // here or by a later pass.
             const malicious = res.reason === REASONS.INVALID;
+            const askRepeat = !malicious && cfg.guardian.freezeOnRepeat;
+            if (askRepeat) store.update<Record<string, RepeatAsk>>('repeatAsks', {}, (m) => void (m[key] = { d, epoch: String(P.epoch), at: Number(latest.timestamp) }));
+            oweVeto(ctx, { d, epoch: P.epoch, reason: res.reason!, payableAt: P.payableAt, since: Math.floor(ctx.now() / 1000) });
             if (malicious && !holds) oweFreeze(ctx, 'a file with the on-chain hash that does not match its own root');
-            const repeat = !malicious && cfg.guardian.freezeOnRepeat && (await hadEarlierRepeatVeto(ctx, d, latest, safe.number));
-            if (repeat && !holds) oweFreeze(ctx, 'a repeated mismatch');
+            if (askRepeat) await answerRepeat(ctx, key, { d, epoch: String(P.epoch), at: Number(latest.timestamp) }, latest.number, safe.number, holds);
           }
           await tooMany();
           // the veto goes out the moment its root is judged, with any others
           // owed - unless a freeze holds every pending root: then together,
           // after the loop
           if (guardian && vetoable && !holds) await settleOwed(ctx, guardian, rep);
-        } else {
+        } else if (res.verdict !== 'ok') {
           const late = left <= cfg.guardian.vetoUnverifiedBeforeSec && vetoable;
           const grace = vetoable && graceOver(key, now.timestamp);
           const owe = late || grace;
@@ -1125,11 +1150,33 @@ async function settleFreeze(ctx: OpsContext, guardian: TxSender, rep: WatchRepor
   }
 }
 
+/** A mismatch's repeat question, kept until answered (answerRepeat). */
+interface RepeatAsk {
+  d: Address;
+  epoch: string;
+  /** the head time of the pass that judged it: the window ends there */
+  at: number;
+}
+
+/** Whether a mismatch, judged at q.at, follows another veto of its launch
+ *  within the repeat window: then a freeze is owed. Answered, the question
+ *  is dropped; a read that throws leaves it for the next pass to ask again
+ *  (the root, vetoed by then, does not come back to ask). Its own veto,
+ *  landed by then, does not count. */
+async function answerRepeat(ctx: OpsContext, key: string, q: RepeatAsk, head: bigint, safe: bigint, holds: boolean): Promise<void> {
+  const repeat = await hadEarlierRepeatVeto(ctx, q.d, { number: head, timestamp: BigInt(q.at) }, safe, q.epoch);
+  ctx.store.update<Record<string, RepeatAsk>>('repeatAsks', {}, (m) => void delete m[key]);
+  if (repeat && !holds) oweFreeze(ctx, 'a repeated mismatch');
+  ctx.store.flush();
+}
+
 /** Did a RECOMPUTE or INVALID veto stop a root of `d` before this pass,
  *  within the repeat window? The event scan has recorded every RootVetoed up
  *  to the safe head (keeper.ts roleEvents); the blocks after it, up to the
- *  pass's head, are read here. The vetoes this pass sends are not in either. */
-async function hadEarlierRepeatVeto(ctx: OpsContext, d: Address, head: { number: bigint; timestamp: bigint }, safe: bigint): Promise<boolean> {
+ *  pass's head, are read here. The vetoes this pass sends are not in either;
+ *  `exceptEpoch`'s own veto, landed when its question is asked again by a
+ *  later pass, is left out. */
+async function hadEarlierRepeatVeto(ctx: OpsContext, d: Address, head: { number: bigint; timestamp: bigint }, safe: bigint, exceptEpoch?: string): Promise<boolean> {
   const seen: VetoSeen[] = [...(ctx.store.get<Record<string, VetoSeen[]>>('vetoLog', {})[d] ?? [])];
   const r0 = ctx.readers[0];
   const from = safe + 1n > ctx.cfg.eventsFromBlock ? safe + 1n : ctx.cfg.eventsFromBlock;
@@ -1139,7 +1186,7 @@ async function hadEarlierRepeatVeto(ctx: OpsContext, d: Address, head: { number:
       seen.push({ epoch: String(a.epoch), reason: lc(a.reason), block: BigInt(l.blockNumber).toString(), at: Number((await r0.block(BigInt(l.blockNumber))).timestamp) });
     }
   }
-  return seen.some((v) => REPEAT_REASONS.has(v.reason) && Number(head.timestamp) - v.at <= ctx.cfg.guardian.repeatWindowSec);
+  return seen.some((v) => v.epoch !== exceptEpoch && REPEAT_REASONS.has(v.reason) && Number(head.timestamp) - v.at <= ctx.cfg.guardian.repeatWindowSec);
 }
 
 // ---------------------------------------------------------------- reports

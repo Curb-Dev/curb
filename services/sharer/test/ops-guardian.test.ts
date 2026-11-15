@@ -182,6 +182,104 @@ test('a SECOND mismatch within the repeat window is vetoed AND frozen', async ()
   assert.ok(alertKeys(g).some((k) => k.startsWith('froze:')));
 });
 
+test('a repeat question whose read is refused is asked again by the next pass, and the freeze follows', async () => {
+  // safe behind the head, as on Base: the repeat read asks the chain for
+  // the vetoes after safe (with no lag it has nothing to ask)
+  const w = opsWorld({ safeLag: 10n });
+  const L = w.launches[0];
+  const f = forger(w);
+  // provider a refuses RootVetoed logs once the second check has read the
+  // Transfer logs: the repeat read after veto #2 is owed fails
+  let spell = false;
+  let armed = false;
+  const a = lying(w.sim.rpc('a'), 'a', (m, p, r) => {
+    if (armed && m === 'eth_getLogs' && p[0]?.topics?.[0] === TOPICS.Transfer) spell = true;
+    if (spell && m === 'eth_getLogs' && p[0]?.topics?.[0] === TOPICS.RootVetoed) throw new Error('Too Many Requests');
+    return r;
+  });
+  const g = w.make('guardian', { rpcs: [a, w.sim.rpc('b')] });
+  w.pass(3601);
+  w.sim.mineMany(12);
+  const r1 = await tick(w, f, { waitForSafe: true });
+  assert.equal(r1.published.length, 1, js(r1));
+  const rep1 = await watchTick(g.ctx, g.keys.guardian);
+  assert.equal(rep1.vetoed.length, 1, js(rep1)); // veto #1
+  const { writeAck } = await import('../src/ops/acks.ts');
+  await writeAck(f.ctx, { distributor: L.D, epoch: '1', by: 'thief', at: 'now' });
+  w.pass(3700);
+  w.sim.mineMany(12);
+  const r2 = await tick(w, f, { waitForSafe: true });
+  assert.equal(r2.published.length, 1, js(r2));
+  w.pass(60);
+  armed = true;
+  const rep2 = await watchTick(g.ctx, g.keys.guardian);
+  assert.equal(rep2.vetoed.length, 1, 'veto #2 still goes out');
+  assert.equal(rep2.froze, null, 'the repeat could not be read');
+  assert.ok(rep2.errors.some((e) => /Too Many Requests/.test(e)), js(rep2.errors));
+  assert.equal(w.sim.state.factory.frozen, false);
+
+  armed = false;
+  spell = false;
+  w.pass(120);
+  const rep3 = await watchTick(g.ctx, g.keys.guardian);
+  assert.ok(rep3.froze, js(rep3));
+  assert.equal(w.sim.state.factory.frozen, true, 'frozen on the repeat, one pass late');
+  assert.deepEqual(rep3.errors, []);
+  // answered: the next pass asks nothing and freezes nothing again
+  w.pass(120);
+  const rep4 = await watchTick(g.ctx, g.keys.guardian);
+  assert.equal(rep4.froze, null);
+});
+
+test('a FIRST mismatch whose repeat read is refused is not frozen when asked again: its own veto does not count', async () => {
+  const w = opsWorld({ safeLag: 10n });
+  const L = w.launches[0];
+  const f = forger(w);
+  let spell = false;
+  let armed = true;
+  const a = lying(w.sim.rpc('a'), 'a', (m, p, r) => {
+    if (armed && m === 'eth_getLogs' && p[0]?.topics?.[0] === TOPICS.Transfer) spell = true;
+    if (spell && m === 'eth_getLogs' && p[0]?.topics?.[0] === TOPICS.RootVetoed) throw new Error('Too Many Requests');
+    return r;
+  });
+  const g = w.make('guardian', { rpcs: [a, w.sim.rpc('b')] });
+  w.pass(3601);
+  w.sim.mineMany(12);
+  const r1 = await tick(w, f, { waitForSafe: true });
+  assert.equal(r1.published.length, 1, js(r1));
+  const rep1 = await watchTick(g.ctx, g.keys.guardian);
+  assert.equal(rep1.vetoed.length, 1, js(rep1));
+  assert.ok(rep1.errors.some((e) => /Too Many Requests/.test(e)), js(rep1.errors));
+  armed = false;
+  spell = false;
+  w.pass(120);
+  const rep2 = await watchTick(g.ctx, g.keys.guardian);
+  assert.deepEqual(rep2.errors, [], 'answered');
+  assert.equal(rep2.froze, null);
+  assert.equal(w.sim.state.factory.frozen, false, 'a first mismatch is vetoed, not frozen');
+  assert.equal(w.sim.launch(L.D).pending.payableAt, 0n);
+});
+
+test('a bad copy of a root kept ok is warned even when the pass fails right after the check', async () => {
+  const w = opsWorld();
+  const L = w.launches[0];
+  const k = w.make('keeper');
+  w.pass(3601);
+  await tick(w, k);
+  w.net.siteTamper = (_p, b) => new Uint8Array([...b, 10]);
+  let spell = false;
+  const a = lying(w.sim.rpc('a'), 'a', (m, p, r) => {
+    if (m === 'eth_getLogs' && p[0]?.topics?.[0] === TOPICS.Transfer) spell = true;
+    if (spell && m === 'eth_getBlockByNumber' && p[0] === 'latest') throw new Error('Too Many Requests');
+    return r;
+  });
+  const g = w.make('guardian', { rpcs: [a, w.sim.rpc('b')] });
+  const rep = await watchTick(g.ctx, g.keys.guardian);
+  assert.equal(rep.results[0]?.verdict, 'ok', js(rep.results));
+  assert.ok(rep.errors.some((e) => /Too Many Requests/.test(e)), js(rep.errors));
+  assert.ok(g.ctx.alerts.raised.some((x) => x.key === `copy-bad:${L.D}:1:site`), js(alertKeys(g)));
+});
+
 test('a root whose served copies all hash wrong is paged at once, vetoed only later, and NEVER frozen', async () => {
   // Whoever controls the site and the gateways can cause this; it says
   // nothing against the root, so it must not stop payouts platform-wide.
