@@ -651,10 +651,27 @@ export async function watchTick(ctx: OpsContext, guardian: TxSender | null): Pro
         if (verified[key] === 'ok') continue;
         if (verified[key] === 'mismatch') {
           bad.add(key);
-          // judged before: a veto that has become possible again (a freeze
-          // holds the root past its hour) is owed now
-          if (guardian && !store.get<Record<string, Owed>>('owedVetoes', {})[key] && f.frozen) {
-            oweVeto(ctx, { d, epoch: P.epoch, reason: reasons[key] ?? REASONS.RECOMPUTE, payableAt: P.payableAt, since: Math.floor(ctx.now() / 1000) });
+          // judged before, and still pending. A veto is owed now, if none is,
+          // while the root can be vetoed: a freeze holds it past its hour, or
+          // the pass that judged it stopped after keeping the verdict and
+          // before acting on it (the fresh-head read below threw, say on a
+          // provider's 429). That pass sent no veto and no page; a later pass
+          // must, or a forged root nobody else checks becomes payable.
+          const open = f.frozen || latest.timestamp < P.payableAt;
+          const why = reasons[key] ?? REASONS.RECOMPUTE;
+          const mk = `mismatch:${d}:${P.epoch}`;
+          if (open && store.get<Record<string, number>>('alertsSent', {})[mk] === undefined) {
+            await ctx.alerts.raise({
+              key: mk,
+              severity: 'page',
+              title: `Epoch ${P.epoch} does NOT verify - veto it`,
+              text: `${why}: judged in an earlier pass that stopped before it could act on it. ${guardian ? 'The guardian vetoes it now.' : 'Veto it.'}`,
+              distributor: d,
+              calls: readyCalls(cfg.distributorFactory, [{ d, epoch: P.epoch }], why, true),
+            });
+          }
+          if (guardian && open && !store.get<Record<string, Owed>>('owedVetoes', {})[key]) {
+            oweVeto(ctx, { d, epoch: P.epoch, reason: why, payableAt: P.payableAt, since: Math.floor(ctx.now() / 1000) });
             if (!holds) await settleOwed(ctx, guardian, rep);
           }
           await tooMany();

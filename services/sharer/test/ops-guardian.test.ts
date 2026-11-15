@@ -81,6 +81,61 @@ test('a forged epoch (stolen publisher key, lying providers) is vetoed in its ho
   assert.equal(w.sim.launch(L.D).active.epoch, 0);
 });
 
+test('a mismatch kept by a pass whose fresh-head read is refused is still paged and vetoed by the next pass', async () => {
+  const w = opsWorld();
+  const L = w.launches[0];
+  const f = forger(w);
+  w.pass(3601);
+  await tick(w, f);
+  assert.equal(w.sim.launch(L.D).pending.epoch, 1);
+
+  // provider a refuses every `latest` head once the recompute has read the
+  // Transfer logs: the read the guardian decides on, right after it keeps
+  // the verdict, fails like a free provider's rate limit
+  let spell = false;
+  let armed = true;
+  let refused = 0;
+  const a = lying(w.sim.rpc('a'), 'a', (m, p, r) => {
+    if (armed && m === 'eth_getLogs' && p[0]?.topics?.[0] === TOPICS.Transfer) spell = true;
+    if (spell && m === 'eth_getBlockByNumber' && p[0] === 'latest') {
+      refused++;
+      throw new Error('Too Many Requests');
+    }
+    return r;
+  });
+  const g = w.make('guardian', { rpcs: [a, w.sim.rpc('b')] });
+  w.pass(120);
+  const rep1 = await watchTick(g.ctx, g.keys.guardian);
+  assert.ok(refused > 0, 'the decision step was refused');
+  assert.equal(rep1.results[0]?.verdict, 'mismatch', js(rep1.results));
+  assert.equal(rep1.vetoed.length, 0, 'the refused pass sent nothing');
+  assert.ok(rep1.errors.some((e) => /Too Many Requests/.test(e)), js(rep1.errors));
+  assert.ok(!g.ctx.alerts.raised.some((x) => x.key === `mismatch:${L.D}:1`), 'nor paged');
+
+  // the spell is over
+  spell = false;
+  armed = false;
+  w.pass(120);
+  const rep2 = await watchTick(g.ctx, g.keys.guardian);
+  assert.equal(rep2.results.length, 0, 'the kept verdict is not recomputed');
+  assert.equal(rep2.vetoed.length, 1, js(rep2));
+  assert.equal(w.sim.launch(L.D).pending.payableAt, 0n, 'vetoed on chain');
+  const page = g.ctx.alerts.raised.find((x) => x.key === `mismatch:${L.D}:1`);
+  assert.equal(page?.severity, 'page', 'paged once the pass can act');
+  assert.ok(page!.calls!.some((c) => decodeFunctionData({ abi: opsFactoryAbi, data: c.data as `0x${string}` }).functionName === 'veto'));
+
+  // a third pass owes nothing more and pages nothing new
+  const pages = g.ctx.alerts.raised.length;
+  const rep3 = await watchTick(g.ctx, g.keys.guardian);
+  assert.equal(rep3.vetoed.length, 0);
+  assert.equal(g.ctx.alerts.raised.filter((x) => x.key === `mismatch:${L.D}:1`).length, 1);
+  assert.ok(g.ctx.alerts.raised.length >= pages);
+
+  // the thief got nothing: nothing became payable
+  w.pass(3700);
+  assert.equal(w.sim.launch(L.D).active.epoch, 0);
+});
+
 test('a SECOND mismatch within the repeat window is vetoed AND frozen', async () => {
   const w = opsWorld();
   const L = w.launches[0];
