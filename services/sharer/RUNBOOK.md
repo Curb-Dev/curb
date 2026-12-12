@@ -217,6 +217,18 @@ public. Do this before part 7, which commits the config to it.
    "guardianSilentAfterSec": 0 }` in the config, which turns that watch off;
    the guardian then pages only through its own alert sinks.
 
+   **"NO KEEPER has finished a clean tick" while no primary keeper runs.**
+   GitHub runs the `*/15` sharing-keeper schedule far less often than asked:
+   from 19 November to 12 December 2026 its 60 runs all succeeded, about 9
+   hours apart (median), up to 26 hours. With the default
+   `verifier.keeperSilentAfterSec` (twice `lease.standbyAfterSec`, 1.5 hours)
+   the verifiers paged every day though nothing was wrong, so since 12
+   December 2026 `deploy/sharer.json` sets it to **129,600 (36 hours)**. It
+   is host-local (not in the public sharing config, no rules version). While
+   no launch shares, nothing waits on a keeper. Before the first launch that
+   shares, run the primary keeper (part 8) and set it back to a few hours: a
+   standby that runs twice a day delays every epoch and payout by that much.
+
 ### 4.3 The site
 
 Make the site serve the repository's files under `/sharing/<chain>/`.

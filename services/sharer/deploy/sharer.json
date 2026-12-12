@@ -521,6 +521,9 @@
     "maxGasPriceWei": "100000000000",
     "lowEthWei": "300000000000000"
   },
+  "verifier": {
+    "keeperSilentAfterSec": 129600
+  },
   "alerts": {
     "cooldownSec": 3600,
     "reminderSec": 43200
