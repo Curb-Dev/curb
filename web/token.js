@@ -1905,7 +1905,10 @@ async function timeTrades() {
 ///   c  in dollars, (1 + a)(1 + b) - 1 - the other two compounded, so the three
 ///      always agree.
 /// Without the asset's feed, or before it answers, a and c are "—" or "…",
-/// never 0. The feed is asked again at most once a minute per window.
+/// never 0. The feed is asked again at most once a minute per window; a read
+/// that FAILED (the node busy or refusing) is not an answer, and is asked again
+/// in a few seconds rather than shown as unknown for the minute.
+const PERF_RETRY_MS = 5000;
 const perf = { key: "", at: 0, res: undefined, asking: null };
 function drawPerf(s, e) {
   const box = $("tvPerf");
@@ -1923,7 +1926,10 @@ function drawPerf(s, e) {
     const seconds = Math.round(e.t - s.t), now = Math.round(e.t);
     perf.asking = Prices.feedChange({ call, quote: ctx.quote, seconds, now })
       .then((r) => Object.assign(perf, { key, res: r && !r.partial && isFinite(r.change) ? r : null, at: Date.now() }))
-      .catch(() => Object.assign(perf, { key, res: null, at: Date.now() }))
+      .catch(() => {
+        Object.assign(perf, { key, res: null, at: Date.now() - 60 * 1000 + PERF_RETRY_MS });
+        setTimeout(drawChart, PERF_RETRY_MS + 50);
+      })
       .finally(() => { perf.asking = null; drawChart(); });
   }
   const r = perf.key === key ? perf.res : undefined;

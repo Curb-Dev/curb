@@ -418,7 +418,7 @@ test("a launch's window says its change three ways, and they agree: in dollars i
   const look = async (p) => {
     const box = p.locator("#tvPerf");
     await expect(box).toBeVisible({ timeout: 60_000 });
-    await expect(box).toHaveAttribute("data-a", /./, { timeout: 30_000 });
+    await expect(box).toHaveAttribute("data-a", /./, { timeout: 60_000 });
     return box.evaluate((e) => ({ ...e.dataset, usd: e.querySelector('[data-k="usd"] b').textContent,
       pair: e.querySelector('[data-k="pair"] b').textContent, asset: e.querySelector('[data-k="asset"] b').textContent,
       when: e.querySelector(".tvPerfWhen").textContent }));
