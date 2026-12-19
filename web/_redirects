@@ -11,12 +11,16 @@
 # served under /docs/ would look for its own files in /docs/.
 /launchpad  /app.html  200
 /launches  /browse.html  200
+# THE MARKETS, and one asset's market by its ticker (/markets/nvdac): the same
+# file, which reads the ticker off the address (markets.js).
+/markets  /markets.html  200
 /curb  /curb.html  200
 /docs  /docs.html  200
 /migrate  /migrate.html  200
 /terms  /terms.html  200
 /launchpad/  /launchpad  301
 /launches/  /launches  301
+/markets/  /markets  301
 /curb/  /curb  301
 /docs/  /docs  301
 /migrate/  /migrate  301
@@ -24,6 +28,8 @@
 /sharing/  /sharing  301
 # Every distributor, its roles and its changes.
 /sharing  /sharing.html  200
+# After /markets/ above, which goes to /markets: a rule that matches first wins.
+/markets/*  /markets.html  200
 # The keeper's epoch files, served from the data repository (RUNBOOK 4.3). The
 # chain number comes first, so /sharing itself never matches.
 /sharing/:chain/*  https://raw.githubusercontent.com/Curb-Dev/curb-sharing-data/main/sharing/:chain/:splat  200

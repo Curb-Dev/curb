@@ -5,6 +5,8 @@
     { "source": "/token/:address", "destination": "/app.html" },
     { "source": "/launchpad", "destination": "/app.html" },
     { "source": "/launches", "destination": "/browse.html" },
+    { "source": "/markets", "destination": "/markets.html" },
+    { "source": "/markets/:symbol", "destination": "/markets.html" },
     { "source": "/curb", "destination": "/curb.html" },
     { "source": "/docs", "destination": "/docs.html" },
     { "source": "/migrate", "destination": "/migrate.html" },

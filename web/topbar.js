@@ -217,6 +217,8 @@ const NAV = [
   // address a person sees and shares.
   ["curb", "/curb", "$CURB"],
   ["browse", "/launches", "Launches"],
+  // EVERY ASSET A LAUNCH CAN BE PAIRED WITH (markets.html), after the launches.
+  ["markets", "/markets", "Markets"],
   ["sharing", "/sharing", "Holder fees"],
   ["docs", "/docs", "Docs"],
 ];
@@ -352,7 +354,7 @@ endpointNotice(config.rpc);
 // the bar's + Launch token). So without a link's pair these stay as written.
 /// A PAGE OF THIS SITE: by its file (docs.html), or by its name (/docs, and /
 /// for the launches), with an anchor or not.
-const PAGE_LINK = /^(?:[a-z0-9-]+\.html|\/(?:launchpad|launches|curb|docs|migrate|terms|sharing)?)(#[\w-]*)?$/i;
+const PAGE_LINK = /^(?:[a-z0-9-]+\.html|\/(?:launchpad|launches|markets|curb|docs|migrate|terms|sharing)?)(#[\w-]*)?$/i;
 function carryLinks() {
   if (!config.fromLink) return;
   for (const a of document.querySelectorAll("a[data-carry]")) {

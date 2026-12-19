@@ -59,6 +59,8 @@ const pair = new URLSearchParams({ rpc: STATE.rpc, lens: APP.lens }).toString();
 const PAGES = [
   // [path, the nav entry that is current, if any]
   ["/browse.html?" + pair, "Launches"],
+  // EVERY ASSET A LAUNCH CAN BE PAIRED WITH, after the launches (Sprint 2).
+  ["/markets.html?" + pair, "Markets"],
   ["/app.html?" + new URLSearchParams({ rpc: STATE.rpc, factory: APP.factory, lens: APP.lens }).toString(), null],
   ["/curb.html", "$CURB"],
   ["/launch.html", null],
@@ -85,7 +87,7 @@ test("every page carries the same bar, and no page throws", async ({ page }) => 
     await page.goto(url);
     await barReady(page);
     const nav = await page.locator("#siteBar .cbNav a").allTextContents();
-    expect(nav, url + ": the nav differs").toEqual(["$CURB", "Launches", "Holder fees", "Docs"]);
+    expect(nav, url + ": the nav differs").toEqual(["$CURB", "Launches", "Markets", "Holder fees", "Docs"]);
     expect(await page.locator("#barConnect").count(), url + ": not one Connect button").toBe(1);
     expect(await page.locator("#siteBar .cbCta").count(), url + ": no call to action").toBe(1);
     // THE PROJECT'S SOCIALS, X THEN TELEGRAM, each in a new tab with no opener.

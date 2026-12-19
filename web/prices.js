@@ -68,6 +68,7 @@ const utf8Hex = (s) =>
 const sig = (s) => window.CurbKeccak.keccak256("0x" + utf8Hex(s)).slice(0, 10);
 const SEL = {
   latestRoundData: sig("latestRoundData()"),
+  getRoundData: sig("getRoundData(uint80)"),
   description: sig("description()"),
   decimals: sig("decimals()"),
 };
@@ -166,6 +167,146 @@ async function usdPerQuote({ call, quote, decimals, inEth }) {
   return { per, src, updatedAt, failed: per === null && failed };
 }
 
-window.CurbPrices = { USD_FEEDS, WETH, feedUsd, usdPerQuote, toFloat };
+// ------------------------------------------------------------- the feeds' past
+//
+// WHAT A FEED SAID BEFORE NOW, READ FROM THE FEED ITSELF. A Chainlink feed keeps
+// every answer it gave as a round: getRoundData(id) is that answer and when it
+// was given. An id is the phase in its top 16 bits and the round's number within
+// the phase below them, counted from 1 and given in time order - so the round in
+// force at any moment is found by searching the numbers, and nothing but the
+// chain is asked. Only the phase the feed is in now is read: a phase starts its
+// numbers again under another aggregator, and a window that reaches back past
+// the phase's first round says where its line starts instead (`partial`).
+// Measured on live Base, 19 December 2026: every feed USD_FEEDS lists answered
+// getRoundData for rounds 1, 10 and 100 back from its latest.
+//
+// EVERY POINT IS A ROUND AS THE FEED STATES IT - its id, its answer in the
+// feed's own integer and its time - so any point on a chart drawn from this can
+// be held against getRoundData on chain, digit for digit.
+const PHASE_SHIFT = 64n;
+const IN_PHASE = (1n << PHASE_SHIFT) - 1n;
+const SEARCH_WIDTH = 7;          // rounds read at once per step of the search
+const MAX_POINTS = 240;
+
+/// One round: { id, raw, t } - or null when the feed holds no such round, which
+/// it says by reverting. ANYTHING ELSE IS NOT AN ANSWER: a refused or rate-
+/// limited request, or a reply with no result in it (a public endpoint answers
+/// its limit with a body that carries neither), is asked again twice after a
+/// pause and then thrown - never taken for a round that does not exist, which
+/// would bend a search or drop a point without a word.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isRevertError = (e) => !!e && (e.code === 3 || /execution reverted|revert/i.test(String(e.message || "")));
+async function roundOf(call, feed, id) {
+  const data = SEL.getRoundData + id.toString(16).padStart(64, "0");
+  let last = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await sleep(400 * attempt);
+    let raw;
+    try { raw = await call(feed, data); }
+    catch (e) { if (isRevertError(e)) return null; last = e; continue; }
+    const w = typeof raw === "string" ? words(raw) : [];
+    if (w.length < 4) { last = new Error("no answer for round " + id); continue; }
+    const t = Number(wordToBig(w[3]));
+    const answer = BigInt.asIntN(256, wordToBig(w[1]));
+    return t > 0 ? { id, raw: answer, t } : null;
+  }
+  throw last || new Error("no answer for round " + id);
+}
+
+/// THE FEED FOR `quote`, checked as feedUsd checks it: { feed, name, dec, latest }
+/// with the latest round, or null when there is no feed that names itself.
+async function feedNow(call, quote) {
+  const own = USD_FEEDS[String(quote || "").toLowerCase()];
+  if (!own) return null;
+  const [descRaw, decRaw, roundRaw] = await Promise.all([
+    call(own[0], SEL.description), call(own[0], SEL.decimals), call(own[0], SEL.latestRoundData)]);
+  if (decodeString(descRaw).trim() !== own[1]) return null;
+  const dec = Number(word0(decRaw));
+  const w = words(roundRaw);
+  if (w.length < 4 || !Number.isInteger(dec)) return null;
+  const latest = { id: wordToBig(w[0]), raw: BigInt.asIntN(256, wordToBig(w[1])), t: Number(wordToBig(w[3])) };
+  return latest.t > 0 ? { feed: own[0], name: own[1], dec, latest } : null;
+}
+
+/// THE ROUND IN FORCE AT `at`: the last one given at or before it, within the
+/// feed's present phase. { round, partial } - partial when the phase's first
+/// round came after `at`, and then round is that first round.
+async function roundAtTime(call, f, at) {
+  const phase = f.latest.id >> PHASE_SHIFT;
+  const idOf = (n) => (phase << PHASE_SHIFT) | n;
+  let hiN = f.latest.id & IN_PHASE;
+  if (f.latest.t <= at) return { round: f.latest, partial: false };
+  const first = await roundOf(call, f.feed, idOf(1n));
+  if (!first) throw new Error("the feed's first round could not be read");
+  if (first.t > at) return { round: first, partial: true };
+  // t(lo) <= at < t(hi), narrowed SEARCH_WIDTH + 1 ways a step.
+  let lo = first;
+  let loN = 1n;
+  while (hiN - loN > 1n) {
+    const span = hiN - loN;
+    const step = span / BigInt(SEARCH_WIDTH + 1) || 1n;
+    const ns = [];
+    for (let k = 1n; k <= BigInt(SEARCH_WIDTH); k++) {
+      const n = loN + step * k;
+      if (n >= hiN) break;
+      if (!ns.length || ns[ns.length - 1] !== n) ns.push(n);
+    }
+    const got = await Promise.all(ns.map((n) => roundOf(call, f.feed, idOf(n))));
+    for (let i = 0; i < ns.length; i++) {
+      const r = got[i];
+      if (!r) throw new Error("round " + ns[i] + " of the feed could not be read");
+      if (r.t <= at) { lo = r; loN = ns[i]; }
+      else { hiN = ns[i]; break; }
+    }
+  }
+  return { round: lo, partial: false };
+}
+
+/// A FEED'S LINE FROM `from` TO NOW: { name, dec, points: [{ id, raw, t, v }],
+/// start, partial, now } or null where the asset has no feed that names itself.
+/// The first point is the round in force at `from` (its own time may be
+/// earlier: it is what the price WAS then); the last is the latest round; the
+/// rounds between are spread evenly over the round numbers, at most `points`
+/// of them in all. `start` is the round at `from` and `now` the latest, so a
+/// change over the window is now.v / start.v - 1 of two real rounds.
+async function feedHistory({ call, quote, from, points = 60 }) {
+  const f = await feedNow(call, quote);
+  if (!f) return null;
+  const at = await roundAtTime(call, f, from);
+  const phase = f.latest.id >> PHASE_SHIFT;
+  const a = at.round.id & IN_PHASE;
+  const b = f.latest.id & IN_PHASE;
+  const want = Math.max(2, Math.min(MAX_POINTS, points | 0));
+  const ns = new Set([a, b]);
+  const span = b - a;
+  if (span > 1n) {
+    const n = BigInt(Math.min(want - 2, Number(span - 1n)));
+    for (let k = 1n; k <= n; k++) ns.add(a + (span * k) / (n + 1n));
+  }
+  const ids = [...ns].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)).map((n) => (phase << PHASE_SHIFT) | n);
+  const known = new Map([[at.round.id, at.round], [f.latest.id, f.latest]]);
+  const rounds = await Promise.all(ids.map((id) => known.get(id) || roundOf(call, f.feed, id)));
+  const pts = rounds.filter(Boolean).map((r) => ({ id: r.id, raw: r.raw, t: r.t, v: toFloat(r.raw, f.dec) }))
+    .filter((p) => isFinite(p.v) && p.v > 0);
+  if (pts.length < 2) throw new Error("the feed's rounds could not be read");
+  return { name: f.name, dec: f.dec, points: pts, start: pts[0], now: pts[pts.length - 1], partial: at.partial, from };
+}
+
+/// THE CHANGE OF A FEED OVER THE `seconds` BEFORE `now` (the chain's clock,
+/// unix seconds; the browser's when not given): { change, start, now, partial }
+/// with change a fraction, 0.05 for +5% - or null with no feed. Two rounds read
+/// on chain, nothing estimated: the latest, and the one in force at now - seconds.
+async function feedChange({ call, quote, seconds, now }) {
+  const f = await feedNow(call, quote);
+  if (!f) return null;
+  const clock = Number.isFinite(now) && now > 0 ? now : Math.floor(Date.now() / 1000);
+  const at = await roundAtTime(call, f, clock - seconds);
+  const v0 = toFloat(at.round.raw, f.dec);
+  const v1 = toFloat(f.latest.raw, f.dec);
+  if (!(v0 > 0) || !(v1 > 0)) return null;
+  return { change: v1 / v0 - 1, start: { ...at.round, v: v0 }, now: { ...f.latest, v: v1 }, partial: at.partial, name: f.name };
+}
+
+window.CurbPrices = { USD_FEEDS, WETH, feedUsd, usdPerQuote, toFloat, feedNow, roundAtTime, feedHistory, feedChange };
 
 })();

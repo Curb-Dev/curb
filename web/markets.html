@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Markets · Curb — every asset a coin can be paired with</title>
+<meta name="description" content="Every asset a Curb launch can be paired with: its dollar price and chart from Chainlink on Base, its launches, volume and liquidity." />
+<meta property="og:site_name" content="Curb" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Curb Markets — ETH, USDC, stocks and more" />
+<meta property="og:description" content="Prices from Chainlink on Base; launches, volume and liquidity from Curb's own contracts." />
+<meta property="og:image" content="https://curbfun.xyz/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@curbfun" />
+<!-- EVERY PATH FROM THE ROOT: this file is also /markets/<symbol>, where a
+     relative path would look for its scripts under /markets/. -->
+<script src="/config.js"></script>
+<script src="/region.js"></script>
+<script src="/multicall.js"></script>
+<link rel="icon" href="/curb-mark.svg" />
+<link rel="stylesheet" href="/topbar.css" />
+<style>
+  /* THE SAME TOKENS AS browse.html AND app.html: one blue, one ink, two greys,
+     green and red only for a change that went up or down. */
+  :root {
+    color-scheme: dark;
+    --bg: #080b11; --panel: #0e131b; --panel2: #131a24; --line: #1d2633;
+    --ink: #eef2f7; --dim: #94a0b0; --dimmer: #7a8698;
+    --paint: #0052ff; --paint-hi: #2a6dff; --good: #3ddc97; --bad: #ff6b6b;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  main { max-width: calc(45% + 540px); margin: 0 auto; padding: 0 clamp(16px, 3vw, 40px) 96px; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--paint-hi); outline-offset: 2px; }
+  .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  [hidden] { display: none !important; }
+  .num { font-variant-numeric: tabular-nums; }
+  .up { color: var(--good); }
+  .down { color: var(--bad); }
+  a.btn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650;
+    color: #fff; background: var(--paint); border: 1px solid var(--paint); border-radius: 999px;
+    padding: 8px 15px; text-decoration: none; white-space: nowrap; }
+  a.btn:hover { background: var(--paint-hi); border-color: var(--paint-hi); }
+  a.btn.ghost { background: transparent; border-color: var(--line); color: var(--ink); }
+  a.btn.ghost:hover { background: var(--panel2); border-color: var(--dimmer); }
+
+  /* ---- THE HEAD: the word, one sentence, the kind pills on the right. */
+  .mkHead { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap;
+    gap: 16px 28px; margin: 18px 0 18px; }
+  .mkHead h1 { font-size: clamp(28px, 3vw, 36px); line-height: 1.1; margin: 0 0 8px; letter-spacing: -0.035em; }
+  .mkHead p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--dim); max-width: 70ch; }
+  .seg { display: inline-flex; gap: 2px; padding: 3px; max-width: 100%; overflow-x: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 999px; scrollbar-width: none; }
+  .seg button { flex: none; font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 13px; border-radius: 999px;
+    border: 0; background: transparent; color: var(--dim); white-space: nowrap; cursor: pointer; }
+  .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"] { background: #1f2a3a; color: var(--ink); box-shadow: inset 0 0 0 1px #2b3748; }
+  #mkMsg { font-size: 12.5px; line-height: 1.55; color: var(--dimmer); margin: 0 0 14px; min-height: 1.55em; }
+  #mkMsg:empty { min-height: 0; margin: 0; }
+
+  /* ---- THE CARDS: four across on a wide screen, one on a phone. */
+  .mkGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(258px, 1fr)); gap: 14px; }
+  .mkCard { position: relative; display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    transition: border-color .12s, background .12s; }
+  .mkCard:hover { border-color: #2b3748; background: var(--panel2); }
+  .mkCard:has(.mkOpen:focus-visible) { outline: 2px solid var(--paint-hi); outline-offset: 2px; }
+  .mkTop { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .mkLogo { position: relative; flex: none; width: 36px; height: 36px; border-radius: 50%; overflow: hidden;
+    display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #fff; }
+  .mkLogo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .mkWho { min-width: 0; flex: 1; }
+  .mkWho b { display: block; font-size: 15.5px; font-weight: 750; }
+  .mkOpen { text-decoration: none; }
+  .mkOpen::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
+  .mkOpen:focus-visible { outline: none; }
+  .mkKind { font-size: 11.5px; color: var(--dim); }
+  .mkPrice { text-align: right; }
+  .mkPrice b { display: block; font-size: 15px; font-weight: 750; }
+  .mkPrice span { font-size: 12px; font-weight: 650; }
+  .mkSpark { width: 100%; height: 46px; display: block; }
+  .mkSpark path.l { fill: none; stroke-width: 1.8; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+  .mkSpark .flat { stroke: #2b3748; stroke-dasharray: 3 4; }
+  .mkFigs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+  .mkFigs div { min-width: 0; }
+  .mkFigs dt { font-size: 11px; color: var(--dimmer); margin: 0 0 3px; }
+  .mkFigs dd { margin: 0; font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mkFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--dim); }
+  .mkFoot a.mkGo { position: relative; z-index: 1; color: var(--ink); font-weight: 650; text-decoration: none; }
+  .mkFoot a.mkGo:hover { text-decoration: underline; }
+  .mkFirst { color: var(--paint-hi) !important; }
+  .mkNotes { margin: 22px 0 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.6; color: var(--dimmer); }
+  .mkNotes li + li { margin-top: 4px; }
+
+  /* ---- ONE ASSET */
+  .mkBack { display: inline-block; margin: 18px 0 6px; font-size: 13px; color: var(--dim); text-decoration: none; }
+  .mkBack:hover { color: var(--ink); }
+  .mkHero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 24px; margin: 6px 0 18px; }
+  .mkHero .mkTop { gap: 14px; }
+  .mkHero .mkLogo { width: 52px; height: 52px; font-size: 17px; }
+  .mkHero h1 { font-size: clamp(26px, 3vw, 34px); margin: 0; letter-spacing: -0.03em; }
+  .mkHero .mkKind { font-size: 13px; }
+  .mkBig { text-align: right; }
+  .mkBig b { display: block; font-size: clamp(26px, 3vw, 34px); font-weight: 800; letter-spacing: -0.02em; }
+  .mkBig span { font-size: 14px; font-weight: 700; }
+  .mkBig small { display: block; margin-top: 2px; font-size: 12px; color: var(--dimmer); font-weight: 500; }
+  .mkPanel { padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+  .mkChartHead { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .mkChartHead h2 { font-size: 14px; margin: 0; color: var(--dim); font-weight: 650; }
+  .mkChart { position: relative; height: 300px; }
+  .mkChart svg { width: 100%; height: 100%; display: block; }
+  .mkChart .empty { display: grid; place-items: center; height: 100%; font-size: 13px; color: var(--dimmer); text-align: center; padding: 0 16px; }
+  .mkTip { position: absolute; pointer-events: none; padding: 7px 9px; border-radius: 9px; font-size: 12px; line-height: 1.45;
+    background: rgba(14, 19, 27, .95); border: 1px solid var(--line); white-space: nowrap; transform: translate(-50%, -110%); }
+  .mkTip b { display: block; font-size: 13px; }
+  .mkTip span { color: var(--dim); }
+  .mkChartNote { margin: 8px 0 0; font-size: 12px; color: var(--dimmer); line-height: 1.5; }
+  .mkStats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+  .mkStats div { padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; min-width: 0; }
+  .mkStats dt { font-size: 12px; color: var(--dimmer); margin: 0 0 6px; }
+  .mkStats dd { margin: 0; font-size: 18px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mkCta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin: 0 0 14px; padding: 14px 16px;
+    border-radius: 14px; border: 1px solid rgba(0,82,255,.55); background: rgba(0,82,255,.08); font-size: 13.5px; line-height: 1.5; }
+  .mkCta p { margin: 0; flex: 1 1 300px; }
+  .mkWarn { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid #3a3320; background: #17140b;
+    font-size: 12.5px; line-height: 1.55; color: #e9d9a8; }
+  .mkList h2 { font-size: 16px; margin: 22px 0 10px; }
+  .mkRows { display: grid; gap: 8px; }
+  .mkRow { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; align-items: center; gap: 12px;
+    padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; }
+  .mkRow:hover { border-color: #2b3748; background: var(--panel2); }
+  .mkRow .mkLogo { width: 32px; height: 32px; font-size: 12px; }
+  .mkRow b { font-size: 14px; }
+  .mkRow .sub { display: block; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mkRow .st { font-size: 12px; color: var(--dim); text-align: right; white-space: nowrap; }
+  .mkRow .st.grad { color: var(--good); }
+  .mkRow .mc { font-size: 13.5px; font-weight: 700; text-align: right; min-width: 72px; }
+  .mkMore { margin: 10px 0 0; font-size: 12.5px; color: var(--dim); }
+  @media (max-width: 760px) {
+    .mkStats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mkChart { height: 220px; }
+    .mkBig { text-align: left; }
+    .mkRow { grid-template-columns: 32px minmax(0, 1fr) auto; }
+    .mkRow .st { display: none; }
+  }
+</style>
+</head>
+<body>
+<header id="siteBar" data-page="markets"></header>
+<script src="/topbar.js"></script>
+<main>
+
+  <section id="mkIndex" hidden aria-labelledby="mkTitle">
+    <div class="mkHead">
+      <div>
+        <h1 id="mkTitle">Markets</h1>
+        <p>Every asset a launch can be paired with. Prices and charts come from each asset's Chainlink feed on Base;
+          launches, volume and liquidity from Curb's own contracts.</p>
+      </div>
+      <div class="seg" role="group" aria-label="Kind">
+        <button type="button" data-kind="all" aria-pressed="true">All</button>
+        <button type="button" data-kind="coin" aria-pressed="false">Coins</button>
+        <button type="button" data-kind="stock" aria-pressed="false">Stocks</button>
+      </div>
+    </div>
+    <div id="mkMsg" role="status">Reading the markets…</div>
+    <div class="mkGrid" id="mkGrid"></div>
+    <ul class="mkNotes" id="mkNotes"></ul>
+  </section>
+
+  <section id="mkAsset" hidden aria-labelledby="mkAssetTitle">
+    <a class="mkBack" id="mkBack" href="/markets">← All markets</a>
+    <div class="mkHero">
+      <div class="mkTop">
+        <span class="mkLogo" id="mkAssetLogo"></span>
+        <div class="mkWho">
+          <h1 id="mkAssetTitle">—</h1>
+          <span class="mkKind" id="mkAssetKind"></span>
+        </div>
+      </div>
+      <div class="mkBig">
+        <b class="num" id="mkAssetPrice">—</b>
+        <span class="num" id="mkAssetChange"></span>
+        <small id="mkAssetWhen"></small>
+      </div>
+    </div>
+    <div id="mkAssetMsg" class="mkWarn" role="status" hidden></div>
+    <div class="mkPanel">
+      <div class="mkChartHead">
+        <h2 id="mkChartTitle">Price</h2>
+        <div class="seg" role="group" aria-label="Range">
+          <button type="button" data-days="7" aria-pressed="true">7D</button>
+          <button type="button" data-days="30" aria-pressed="false">30D</button>
+        </div>
+      </div>
+      <div class="mkChart" id="mkChart"><div class="empty">Reading the feed's rounds…</div></div>
+      <p class="mkChartNote" id="mkChartNote"></p>
+    </div>
+    <dl class="mkStats">
+      <div><dt>Launches</dt><dd class="num" id="mkAssetLaunches">—</dd></div>
+      <div><dt>Graduated</dt><dd class="num" id="mkAssetGrad">—</dd></div>
+      <div><dt>Volume, all time</dt><dd class="num" id="mkAssetVolume">—</dd></div>
+      <div><dt>Liquidity</dt><dd class="num" id="mkAssetLiq">—</dd></div>
+    </dl>
+    <div class="mkCta" id="mkCta" hidden>
+      <p id="mkCtaText"></p>
+      <a class="btn" id="mkCtaGo" href="/launchpad">Launch →</a>
+    </div>
+    <p class="mkWarn" id="mkStockNote" hidden></p>
+    <div class="mkList">
+      <h2 id="mkListTitle">Launches</h2>
+      <div class="mkRows" id="mkRows"></div>
+      <p class="mkMore" id="mkMore" hidden></p>
+    </div>
+    <ul class="mkNotes" id="mkAssetNotes"></ul>
+  </section>
+
+</main>
+<script src="/keccak.js"></script>
+<script src="/token-meta.js"></script>
+<script src="/prices.js"></script>
+<script src="/markets.js"></script>
+</body>
+</html>

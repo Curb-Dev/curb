@@ -86,7 +86,7 @@ function testConfig() {
 /// The file a path names, as the hosts' rewrites make it.
 /// THE PAGES BY NAME, as vercel.json and _redirects serve them.
 const CLEAN = {
-  launchpad: "app.html", launches: "browse.html", curb: "curb.html", docs: "docs.html",
+  launchpad: "app.html", launches: "browse.html", markets: "markets.html", curb: "curb.html", docs: "docs.html",
   migrate: "migrate.html", terms: "terms.html", sharing: "sharing.html",
 };
 
@@ -101,6 +101,8 @@ const regionFile = (country) => (country === undefined ? "region-unknown.json"
 function fileFor(pathname) {
   if (pathname === "/" || pathname === "") return "browse.html";
   if (/^\/token\/0x[0-9a-fA-F]{40}\/?$/.test(pathname)) return "app.html";
+  // ONE ASSET'S MARKET (/markets/nvdac), as vercel.json's /markets/:symbol.
+  if (/^\/markets\/[A-Za-z0-9]{1,12}$/.test(pathname)) return "markets.html";
   const name = /^\/([a-z]+)$/.exec(pathname);
   if (name && Object.hasOwn(CLEAN, name[1])) return CLEAN[name[1]];
   return decodeURIComponent(pathname).replace(/^\/+/, "");
