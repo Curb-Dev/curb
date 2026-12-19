@@ -310,6 +310,34 @@
   #more { border-radius: 999px; padding: 9px 20px; }
 
   /* ---- A PHONE: two across, and everything a little tighter. */
+  /* THE HIGHLIGHTS: a shelf per kind, four small cards in a row, a scroller
+     at phone width. */
+  .hl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 14px; margin: 0 0 26px; }
+  .hl[hidden] { display: none; }
+  .hlShelf { min-width: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 14px 14px 12px; }
+  .hlHead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0 2px 10px; }
+  .hlHead h2 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
+  .hlHead p { margin: 0; font-size: 11.5px; color: var(--dim); }
+  .hlRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .hlCard { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+    padding: 9px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink);
+    text-decoration: none; min-width: 0; overflow: hidden; }
+  .hlCard:hover { border-color: var(--dim); }
+  .hlPic { position: relative; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+    font-weight: 800; font-size: 15px; color: #fff; overflow: hidden; }
+  .hlPic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .hlWho { min-width: 0; display: flex; flex-direction: column; }
+  .hlWho b { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hlWho span { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hlFig { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .hlFig b { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hlFig span { font-size: 11px; color: var(--dimmer); white-space: nowrap; }
+  .hlShelf[data-shelf="rewards"] .hlFig b { color: var(--good); }
+  .hlBar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--line); }
+  .hlBar i { display: block; height: 100%; background: linear-gradient(90deg, var(--paint), var(--good)); }
+  @media (max-width: 560px) {
+    .hlRow { grid-template-columns: minmax(0, 1fr); }
+  }
   @media (max-width: 560px) {
     .exH1Row h1 { font-size: 26px; }
     .exSub { font-size: 13.5px; }
@@ -363,6 +391,10 @@
       <span class="heroChg" id="heroChg" hidden></span>
     </a>
   </section>
+
+  <!-- THE HIGHLIGHTS (browse.js drawHighlights): Trending, Near graduation,
+       Recently graduated, Community rewards - a shelf only when a launch is on it. -->
+  <div class="hl" id="highlights" hidden></div>
 
   <section class="exHead" aria-labelledby="exTitle">
     <div class="exTitle">

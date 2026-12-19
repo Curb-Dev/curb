@@ -1914,6 +1914,7 @@ async function loadPage(gen) {
   readPools();
   readStats();
   startStrip();
+  readHighlights();
   readTimes();
   if (state.sort === "bought") readBuys().then(() => { if (state.sort === "bought") render(); });
 }
@@ -2058,7 +2059,11 @@ async function readAssets() {
   return d.assets.filter((a) => a && DEPLOYMENT_SCHEMA_KEYS.every((k) => typeof a[k] === "string") &&
     /^[A-Za-z0-9]{1,12}$/.test(a.symbol) && (a.kind === "coin" || a.kind === "stock") && addr(a.token) && addr(a.factory) &&
     a.hidden !== true && listed.includes(a.factory.toLowerCase()) && !hidden.includes(a.factory.toLowerCase()))
-    .map((a) => ({ symbol: a.symbol, kind: a.kind, token: a.token.toLowerCase(), factory: a.factory }));
+    .map((a) => ({ symbol: a.symbol, kind: a.kind, token: a.token.toLowerCase(), factory: a.factory,
+      // THE FACTORY'S THRESHOLD, which the highlights' "near graduation" uses
+      // only to decide which launches are worth asking the lens about.
+      threshold: typeof a.graduationThreshold === "string" && /^[1-9][0-9]{0,40}$/.test(a.graduationThreshold)
+        ? BigInt(a.graduationThreshold) : null }));
 }
 /// How many launches an asset has, by stats.json; null where that is not known.
 ///
@@ -2168,6 +2173,204 @@ function stripWords() {
 /// THE LIST, TO THE CHOSEN ASSET: a filter over what is loaded, like the others.
 function byAsset(rows) {
   return strip.asset ? rows.filter((v) => String(v.quoteToken || "").toLowerCase() === strip.asset) : rows;
+}
+
+// ------------------------------------------------------------- the highlights
+//
+// FOUR SHELVES ABOVE THE LIST, each drawn only when it has a launch on it, and
+// each saying what puts a launch there:
+//   Trending            a trade in the last 24 hours (its block's time, by the
+//                       chain's clock), the most traders first
+//   Near graduation     still selling and at least half its curve raised, the
+//                       closest first
+//   Recently graduated  graduated, the newest launches first
+//   Community rewards   paid its holders, the most in dollars first
+// Chosen from stats.json - every launch the history index has read, not only
+// the ones loaded below - and every one shown read from the lens now: its
+// status and its raise are the chain's at this visit, not the index's. Only on
+// the site's own endpoint and chain (readStats). Hidden launches are left out
+// as the list leaves them out. Display only.
+const HL = { MAX: 4, NEAR_PCT: 50, DAY: 86400, RECENT: 40, PER_SHELF: 12 };
+const hl = { read: null, shelves: null };
+function readHighlights() {
+  if (!hl.read) {
+    hl.read = drawHighlights().catch(() => {
+      const box = $("highlights");
+      if (box) box.hidden = true;
+    });
+  }
+  return hl.read;
+}
+async function drawHighlights() {
+  const box = $("highlights");
+  if (!box) return;
+  const rpc = state.rpc;
+  const [j] = await Promise.all([readStats(), startStrip()]);
+  if (!j || state.rpc !== rpc) return;
+  const whole = (x) => typeof x === "string" && /^(0|[1-9][0-9]{0,77})$/.test(x);
+  const block = (x) => Number.isSafeInteger(x) && x > 0;
+  const list = Object.entries(j.launches).filter(([t, e]) => isAddress(t) && e && typeof e === "object" &&
+    isAddress(e.curve) && isAddress(e.quote) && typeof e.status === "string")
+    .map(([t, e]) => ({ token: t.toLowerCase(), e }));
+  const threshold = new Map(strip.assets.filter((a) => a.threshold).map((a) => [a.token, a.threshold]));
+
+  // THE CANDIDATES, from the file. Near graduation needs at least half the
+  // threshold bought in, and a curve's volume counts every buy's whole spend,
+  // so a launch whose volume is under half of it cannot be there yet.
+  const recent = list.filter((x) => block(x.e.lastTradeBlock) && Number.isSafeInteger(x.e.traders) && x.e.traders > 0)
+    .sort((a, b) => b.e.lastTradeBlock - a.e.lastTradeBlock).slice(0, HL.RECENT);
+  const near = list.filter((x) => x.e.status === "selling" && whole(x.e.curveVolume) && threshold.has(x.e.quote.toLowerCase()) &&
+    BigInt(x.e.curveVolume) * 100n >= threshold.get(x.e.quote.toLowerCase()) * BigInt(HL.NEAR_PCT))
+    .sort((a, b) => (BigInt(b.e.curveVolume) > BigInt(a.e.curveVolume) ? 1 : -1)).slice(0, HL.PER_SHELF * 2);
+  const grad = list.filter((x) => x.e.status === "graduated")
+    .sort((a, b) => (b.e.firstTradeBlock || 0) - (a.e.firstTradeBlock || 0)).slice(0, HL.PER_SHELF * 4);
+  const paidOut = list.filter((x) => x.e.holderSharing && typeof x.e.holderSharing === "object" &&
+    whole(x.e.holderSharing.paidQuote) && BigInt(x.e.holderSharing.paidQuote) > 0n);
+
+  // WHEN EACH RECENT ONE LAST TRADED, from its block, and the chain's clock now.
+  const blocks = [...new Set(recent.map((x) => x.e.lastTradeBlock))];
+  const got = blocks.length
+    ? await rpcBatchAt(rpc, [{ method: "eth_getBlockByNumber", params: ["latest", false] },
+      ...blocks.map((b) => ({ method: "eth_getBlockByNumber", params: [hexNum(b), false] }))])
+    : [];
+  if (state.rpc !== rpc) return;
+  const now = got[0] && got[0].timestamp ? parseInt(got[0].timestamp, 16) : null;
+  const tsOf = new Map();
+  blocks.forEach((b, i) => { const r = got[i + 1]; if (r && r.timestamp) tsOf.set(b, parseInt(r.timestamp, 16)); });
+  const trending = now === null ? [] : recent.filter((x) => {
+    const t = tsOf.get(x.e.lastTradeBlock);
+    return t !== undefined && t <= now + 60 && now - t <= HL.DAY;
+  });
+
+  // EVERY CANDIDATE READ FROM THE LENS, once: its record, held to the file's
+  // curve and asset, then its name and its asset.
+  const want = new Map();
+  for (const x of [...trending, ...near, ...grad, ...paidOut]) want.set(x.token, x);
+  const records = await Promise.all([...want.values()].map(async (x) => {
+    try {
+      const raw = await callAt(rpc, state.lens, SIGS.launchState + pad(x.token));
+      const hex = String(raw || "").replace(/^0x/, "");
+      if (hex.length % WORD !== 0 || hex.length / WORD < MIN_VIEW_WORDS) return null;
+      const v = recordAt(hex, 0, hex.length / WORD, x.token);
+      if (v.curve.toLowerCase() !== x.e.curve.toLowerCase() || v.quoteToken.toLowerCase() !== x.e.quote.toLowerCase()) return null;
+      v.entry = x.e;
+      return v;
+    } catch { return null; }
+  }));
+  if (state.rpc !== rpc) return;
+  let rows = await unhidden(records.filter((v) => v && v.status >= 1 && v.status <= 3));
+  const [labels, quotes] = await Promise.all([
+    Promise.all(rows.map((v) => labelFor(rpc, v.token))),
+    Promise.all(rows.map((v) => quoteMetaFor(rpc, v.quoteToken))),
+  ]);
+  if (state.rpc !== rpc) return;
+  rows.forEach((v, i) => {
+    v.sym = labels[i].sym; v.name = labels[i].name; v.meta = labels[i].meta;
+    v.quoteSym = quotes[i].sym; v.quoteDecimals = quotes[i].decimals;
+  });
+  rows = rows.filter((v) => Number.isInteger(v.quoteDecimals));
+  await Promise.all([...new Set(rows.map((v) => v.quoteToken.toLowerCase()))].map((a) => usdRateFor(a).catch(() => null)));
+  if (state.rpc !== rpc) return;
+  const by = new Map(rows.map((v) => [v.token.toLowerCase(), v]));
+  const pick = (xs) => xs.map((x) => by.get(x.token)).filter(Boolean);
+  // A CLOCK FOR THE AGES: ageText reads the chain's, which readTimes may not
+  // have set yet.
+  if (!times.head && now !== null) times.head = { ts: now, at: Date.now() };
+  const ago = (ts) => { const t = ts ? ageText({ ts }) : ""; return t === "—" ? "" : t; };
+
+  hl.shelves = {
+    trending: pick(trending).filter((v) => v.status === 1 || v.status === 3)
+      .sort((a, b) => b.entry.traders - a.entry.traders || b.entry.lastTradeBlock - a.entry.lastTradeBlock)
+      .slice(0, HL.MAX).map((v) => ({ v, figure: v.entry.traders + (v.entry.traders === 1 ? " trader" : " traders"),
+        sub: ago(tsOf.get(v.entry.lastTradeBlock)) ? "last trade " + ago(tsOf.get(v.entry.lastTradeBlock)) : "" })),
+    near: pick(near).filter((v) => v.status === 1 && progressOf(v) >= HL.NEAR_PCT)
+      .sort((a, b) => progressOf(b) - progressOf(a)).slice(0, HL.MAX)
+      .map((v) => ({ v, figure: progressOf(v).toFixed(1) + "%", sub: "to graduation", bar: progressOf(v) })),
+    graduated: pick(grad).filter((v) => v.status === 3)
+      .sort((a, b) => (b.launchedAt || 0) - (a.launchedAt || 0) || (b.entry.firstTradeBlock || 0) - (a.entry.firstTradeBlock || 0))
+      .slice(0, HL.MAX).map((v) => ({ v, figure: "Graduated", sub: ago(v.launchedAt) ? "launched " + ago(v.launchedAt) : "" })),
+    rewards: pick(paidOut).map((v) => ({ v, line: paidLine(v) })).filter((x) => x.line)
+      .sort((a, b) => (isFinite(b.line.usd) ? b.line.usd : -1) - (isFinite(a.line.usd) ? a.line.usd : -1))
+      .slice(0, HL.MAX).map((x) => ({ v: x.v, figure: x.line.dollars || x.line.amount, sub: "paid to holders", title: x.line.title })),
+  };
+  drawShelves();
+}
+const SHELF_WORDS = {
+  trending: ["Trending", "Traded in the last 24 hours, the most traders first."],
+  near: ["Near graduation", "Still on the curve, at least half of it raised."],
+  graduated: ["Recently graduated", "Now trading in a locked pool, the newest launches first."],
+  rewards: ["Community rewards", "Paid their holders the creator tax, the most first."],
+};
+function drawShelves() {
+  const box = $("highlights");
+  if (!box || !hl.shelves) return;
+  const shelves = Object.entries(hl.shelves).filter(([, xs]) => xs.length);
+  box.replaceChildren(...shelves.map(([key, xs]) => {
+    const sec = document.createElement("section");
+    sec.className = "hlShelf";
+    sec.dataset.shelf = key;
+    const head = document.createElement("div");
+    head.className = "hlHead";
+    const h = document.createElement("h2");
+    h.textContent = SHELF_WORDS[key][0];
+    const p = document.createElement("p");
+    p.textContent = SHELF_WORDS[key][1];
+    head.append(h, p);
+    const row = document.createElement("div");
+    row.className = "hlRow";
+    row.append(...xs.map((x) => shelfCard(x)));
+    sec.append(head, row);
+    return sec;
+  }));
+  box.hidden = !shelves.length;
+}
+function shelfCard({ v, figure, sub, bar, title }) {
+  const a = document.createElement("a");
+  a.className = "hlCard";
+  a.dataset.token = v.token.toLowerCase();
+  a.href = linkFor(cfgNow(), v, null);
+  a.addEventListener("click", (e) => openLaunch(v, e));
+  const pic = document.createElement("span");
+  pic.className = "hlPic";
+  const hue = hueOf(v.token);
+  pic.style.background = `linear-gradient(135deg, hsl(${hue} 58% 44%), hsl(${(hue + 48) % 360} 62% 26%))`;
+  pic.textContent = firstLetter(v.sym || v.name);
+  pic.setAttribute("aria-hidden", "true");
+  const img = v.meta && v.meta.image;
+  if (img) {
+    const im = document.createElement("img");
+    im.alt = "";
+    im.loading = "lazy";
+    im.addEventListener("error", () => im.remove());
+    im.src = displayUrl(img);
+    pic.append(im);
+  }
+  const who = document.createElement("span");
+  who.className = "hlWho";
+  const nm = document.createElement("b");
+  nm.textContent = v.name || v.sym || v.token.slice(0, 10);
+  const sym = document.createElement("span");
+  sym.textContent = (v.sym ? "$" + v.sym : "") + (v.quoteSym ? " · " + displaySymbol(v.quoteSym) : "");
+  who.append(nm, sym);
+  const fig = document.createElement("span");
+  fig.className = "hlFig";
+  const f = document.createElement("b");
+  f.dataset.k = "figure";
+  f.textContent = figure;
+  const s2 = document.createElement("span");
+  s2.textContent = sub || "";
+  fig.append(f, s2);
+  if (title) fig.title = title;
+  a.append(pic, who, fig);
+  if (bar !== undefined) {
+    const track = document.createElement("i");
+    track.className = "hlBar";
+    const fill = document.createElement("i");
+    fill.style.width = Math.min(100, bar) + "%";
+    track.append(fill);
+    a.append(track);
+  }
+  return a;
 }
 
 function render() {
