@@ -198,7 +198,7 @@ const TICK = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"
 const networkName = (hex) => (hex === "0x2105" ? "Base" : "network " + parseInt(hex, 16));
 const switchButton = (hex) =>
   `<button type="button" class="btn shSwitch" data-switch-chain="${esc(hex)}">Switch the wallet to ${esc(networkName(hex))}</button>`;
-$("msg").addEventListener("click", async (e) => {
+if ($("shMine")) $("msg").addEventListener("click", async (e) => {
   const btn = e.target && e.target.closest ? e.target.closest("button[data-switch-chain]") : null;
   if (!btn || !window.CurbBar.switchChain) return;
   const hex = btn.dataset.switchChain;
@@ -355,7 +355,11 @@ async function main() {
 }
 
 const go = () => main().catch((e) => say("Could not read: " + ((e && e.message) || e)));
-let last;
-window.CurbBar.onAccount((acc) => { if (acc === last) return; last = acc; go(); });
-window.CurbSharingPage = { decodePage };
+// THE PAGE ITSELF ONLY ON /sharing: /portfolio loads this file for its readers
+// (sharingLaunches, lineFor) and draws its own.
+if ($("shMine")) {
+  let last;
+  window.CurbBar.onAccount((acc) => { if (acc === last) return; last = acc; go(); });
+}
+window.CurbSharingPage = { decodePage, sharingLaunches, lineFor, usd };
 })();

@@ -325,6 +325,15 @@ function drawHead(v) {
   const info = T.info || { name: "", symbol: "", meta: null };
   $("tvName").textContent = info.name || short(T.token);
   $("tvSym").textContent = info.symbol ? "$" + info.symbol : "";
+  // THE STAR (personal.js): watched in this browser only, listed on /portfolio.
+  const P = window.CurbPersonal;
+  const row = $("tvName").parentElement;
+  const star = row.querySelector(".cStar");
+  if (P && (!star || star.dataset.token !== String(T.token).toLowerCase() || (info.symbol && !star.dataset.sym))) {
+    const b = P.starButton(T.token, info.symbol || "");
+    if (info.symbol) b.dataset.sym = info.symbol;
+    if (star) star.replaceWith(b); else row.append(b);
+  }
   if (quoteSym()) {
     $("tvPair").replaceChildren("Paired: ");
     chip($("tvPair"), quoteSym(), quoteLogo(), true);

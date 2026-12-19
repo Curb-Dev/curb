@@ -173,6 +173,30 @@ is not part of Claim, and the site has no button for it: anyone can collect it o
 example from a block explorer, and it goes to the creator wallet (see [Functions](#functions)) - or to the holders,
 once the launch shares its fees.
 
+### Creator dashboard
+
+[/creator](/creator) shows every launch the registry names your wallet the creator of: its volume, trades, new buyers
+per day, holders at each day's end, traders who came back on another day, the busiest hours of the week (UTC), what it
+earned you and what holder sharing has paid its holders. Any creator's address can be looked up there.
+
+- **Claimable** is read from the chain when the page opens, per paired asset: the fee escrow and the hook keep one
+  balance for each asset you are paid in, however many launches paid into it, so it is counted once. Claim it on any
+  of that asset's token pages.
+- **Trading figures** come from the site's history index, which runs every quarter of an hour; the page says the block
+  they reach. Holders leave out the curve, the pool and the platform's own contracts.
+- **Dollar figures** use each asset's price now. An asset with no price feed is shown in its own units.
+- **Share your stats** draws the dashboard's own figures as an image to download or post.
+
+### Portfolio and watch list
+
+[/portfolio](/portfolio) shows the Curb tokens a wallet holds with their value now, the holder fees they earned it
+(claimed on [Holder fees](/sharing)), and the tokens it launched. Nothing on it asks for a signature.
+
+Press ☆ beside a token to watch it. The list is kept in this browser only: it is not sent anywhere, and the pages read
+the same data whatever is on it. For a watched token you can turn on **Notify me**: while a Curb tab is open, the
+browser tells you when it reaches its graduation target, graduates, nears graduating (90%), or moves in price by the
+share you pick. Your browser asks your permission first.
+
 ---
 
 ## Holder sharing

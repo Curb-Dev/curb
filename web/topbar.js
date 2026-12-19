@@ -219,6 +219,10 @@ const NAV = [
   ["browse", "/launches", "Launches"],
   // EVERY ASSET A LAUNCH CAN BE PAIRED WITH (markets.html), after the launches.
   ["markets", "/markets", "Markets"],
+  // WHAT THE CONNECTED WALLET HOLDS, EARNED AND MADE (portfolio.html, Sprint 3);
+  // its creator's dashboard (creator.html) is linked from it and from a
+  // launch's fee card, not the bar, which a phone scrolls sideways already.
+  ["portfolio", "/portfolio", "Portfolio"],
   ["sharing", "/sharing", "Holder fees"],
   ["docs", "/docs", "Docs"],
 ];

@@ -247,6 +247,72 @@ async function banner({ ticker, name, paired, stock = false, taxBps, holders = f
   return { canvas, lines };
 }
 
+/// A CREATOR'S STATS AS AN IMAGE (S3.3), 1200 x 675 as the banner: the
+/// creator's address, then up to four figures, each the very text the
+/// dashboard shows (creator.js passes its tiles' own strings - nothing here
+/// computes a number), and the launch that traded most. Returns { canvas,
+/// lines }, lines being every text drawn, in order, for the page to compare.
+function statsCard({ who, figures, top = "", official = false, site = "curbfun.xyz" }) {
+  const W = 1200, H = 675;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  const lines = [];
+  const say = (t) => { lines.push(t); return t; };
+  ctx.fillStyle = "#080b11";
+  ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(W * 0.14, H * 0.9, 20, W * 0.14, H * 0.9, W * 0.7);
+  glow.addColorStop(0, "rgba(42,109,255,0.38)");
+  glow.addColorStop(0.5, "rgba(0,82,255,0.1)");
+  glow.addColorStop(1, "rgba(8,11,17,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "rgba(148,160,176,0.07)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 60) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }
+
+  mark(ctx, 52, 34, 84, "#eef2f7");
+  ctx.fillStyle = "#eef2f7";
+  ctx.font = "750 38px " + FONT;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillText(say("Curb"), 136, 78);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#94a0b0";
+  ctx.font = "650 26px " + FONT;
+  ctx.fillText(say(official ? "Creator stats" : "Test deployment"), W - 56, 78);
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#eef2f7";
+  ctx.font = "800 " + fit(ctx, String(who), "800", 64, W - 128) + "px " + FONT;
+  ctx.fillText(say(String(who)), 64, 210);
+
+  // THE FIGURES, two by two: the label small and dim, the figure large.
+  const cells = figures.slice(0, 4);
+  const colW = (W - 128) / 2;
+  cells.forEach(([label, value], i) => {
+    const x = 64 + (i % 2) * colW, y = 300 + Math.floor(i / 2) * 140;
+    ctx.fillStyle = "#94a0b0";
+    ctx.font = "600 24px " + FONT;
+    ctx.fillText(say(String(label)), x, y);
+    ctx.fillStyle = "#eef2f7";
+    ctx.font = "800 " + fit(ctx, String(value), "800", 60, colW - 32) + "px " + FONT;
+    ctx.fillText(say(String(value)), x, y + 66);
+  });
+  if (top) {
+    ctx.fillStyle = "#3ddc97";
+    ctx.font = "650 26px " + FONT;
+    ctx.fillText(say(String(top)), 64, 590);
+  }
+  ctx.fillStyle = "#eef2f7";
+  ctx.font = "750 34px " + FONT;
+  ctx.textAlign = "right";
+  ctx.fillText(say(site), W - 56, 640);
+  return { canvas, lines };
+}
+
 /// The canvas as a PNG file the person saves - by their own click.
 function download(canvas, filename) {
   return new Promise((resolve) => {
@@ -274,6 +340,6 @@ function shareLinks(text, url) {
   };
 }
 
-window.CurbPromo = { COLOURS, monogram, logo, banner, download, shareLinks };
+window.CurbPromo = { COLOURS, monogram, logo, banner, statsCard, download, shareLinks };
 
 })();

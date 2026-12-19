@@ -206,42 +206,55 @@ html { scroll-padding-top: calc(var(--cb-bar-h) + 16px); }
 #siteBar .cbSearch kbd { font: inherit; font-size: 10.5px; color: var(--dimmer, #5f6b7c);
   background: var(--panel2, #131a24); border: 1px solid var(--line, #1d2633); border-radius: 5px; padding: 2px 6px; }
 
-/* THE BAR FITS ITS OWN WIDTH AT EVERY WINDOW SIZE: the bar's box is
-   min(window, 45% + 540px), so as the window narrows the parts give way in
-   this order - the search box shrinks, then loses its words, the call to
-   action shortens, the socials go, and below 900px the pages take a second
-   row. It ran past its box from 1599px down and took the page sideways below
-   1180px once the pages were five (site.spec checks every step). */
-@media (max-width: 1599px) { #siteBar .cbSearch { width: 150px; } #siteBar .cbNav a { padding: 8px 10px; } }
-@media (max-width: 1439px) {
-  #siteBar .cbSearch .what, #siteBar .cbSearch kbd { display: none; }
+/* THE BAR FITS ITS OWN WIDTH AT EVERY WINDOW SIZE, with room to spare: the
+   bar's box is min(window, 45% + 540px), so as the window narrows the parts
+   give way in this order - the search box loses its shortcut and shrinks, then
+   its words; the pages close up and the call to action shortens; and below
+   1181px the pages take a second row. Each step was measured to leave at least
+   40px free at its narrowest with seven pages (Communities, shown once there
+   are posts, hides the socials from 1181px to 1439px: .cbSeven, topbar.js), so
+   a wider system font does not tip it over. Six pages ran past the box at 901,
+   1181, 1440 and 1600px (site.spec checks every step). */
+@media (max-width: 2199px) {
+  #siteBar .cbSearch { width: 150px; }
+  #siteBar .cbSearch kbd { display: none; }
+  #siteBar .cbNav a { padding: 8px 10px; }
+}
+@media (max-width: 1899px) {
+  #siteBar .cbSearch .what { display: none; }
   #siteBar .cbSearch { width: 42px; padding: 0; justify-content: center; }
 }
-@media (max-width: 1180px) {
+@media (max-width: 1699px) {
+  #siteBar .cbInner { gap: 16px; }
+  #siteBar .cbNav { gap: 2px; }
+  #siteBar .cbNav a { padding: 8px; }
   #siteBar .cbCta .cbLong { display: none; }
   #siteBar .cbCta .cbShort { display: inline; }
 }
-@media (max-width: 1100px) {
-  #siteBar .cbIcon { display: none; }
-  #siteBar .cbInner { gap: 14px; }
+@media (min-width: 1181px) and (max-width: 1439px) {
+  #siteBar.cbSeven .cbIcon { display: none; }
 }
-/* ON A PHONE OR A NARROW WINDOW THE PAGES MOVE TO A SECOND ROW that scrolls
-   sideways, rather than the bar running past the edge and taking the page with
-   it. The X link is the least load-bearing thing here, so it is what goes. */
-@media (max-width: 900px) {
+/* IN A NARROWER WINDOW OR ON A PHONE THE PAGES MOVE TO A SECOND ROW that
+   scrolls sideways, rather than the bar running past the edge and taking the
+   page with it. The first row then has room for the socials again, down to a
+   phone's width, where they are what goes. */
+@media (max-width: 1180px) {
   :root { --cb-bar-h: 104px; }
   #siteBar .cbInner { flex-wrap: wrap; gap: 8px 10px; padding: 10px 16px 6px; min-height: 0; }
   #siteBar .cbBrand { margin-right: auto; }
-  #siteBar .cbBrand span { font-size: 18px; }
-  #siteBar .cbBrand svg { width: 30px; height: 30px; }
-  #siteBar .cbNav { order: 3; width: 100%; margin: 0 -6px; overflow-x: auto; scrollbar-width: none; }
+  #siteBar .cbNav { order: 3; width: 100%; margin: 0 -6px; overflow-x: auto; scrollbar-width: none; gap: 4px; }
   #siteBar .cbNav::-webkit-scrollbar { display: none; }
   #siteBar .cbNav a { font-size: 14px; padding: 7px 10px; }
-  #siteBar .cbIcon { display: none; }
+  #siteBar .cbIcon { width: 38px; height: 38px; }
   #siteBar .cbCta, #siteBar #barConnect { height: 38px; padding: 0 12px; font-size: 13.5px; }
-  #siteBar .cbCta .cbLong { display: none; }
-  #siteBar .cbCta .cbShort { display: inline; }
   #siteBar .cbSearch { width: 38px; height: 38px; }
+}
+@media (max-width: 900px) {
+  #siteBar .cbBrand span { font-size: 18px; }
+  #siteBar .cbBrand svg { width: 30px; height: 30px; }
+}
+@media (max-width: 600px) {
+  #siteBar .cbIcon { display: none; }
 }
 @media (max-width: 400px) {
   #siteBar .cbBrand span { display: none; }

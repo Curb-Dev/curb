@@ -251,10 +251,10 @@ async function tradeOnCard(p, side, amount, opts = {}) {
 }
 
 // ------------------------------------------------------------------ the bar
-test("the bar's menu reads $CURB, then Launches, then Markets, then Holder fees, then Docs", async () => {
+test("the bar's menu reads $CURB, then Launches, then Markets, then Portfolio, then Holder fees, then Docs", async () => {
   const p = await newPage(OWNER);
   await p.goto("/docs.html?" + new URLSearchParams({ rpc: STATE.rpc, lens: APP.lens }).toString());
-  await expect(p.locator("#siteBar .cbNav a")).toHaveText(["$CURB", "Launches", "Markets", "Holder fees", "Docs"], { timeout: 10_000 });
+  await expect(p.locator("#siteBar .cbNav a")).toHaveText(["$CURB", "Launches", "Markets", "Portfolio", "Holder fees", "Docs"], { timeout: 10_000 });
   await p.close();
 });
 

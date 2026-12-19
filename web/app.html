@@ -472,6 +472,11 @@
   /* THE CONTRACT, ONE CLICK FROM THE NAME: copies the token's address. Beside
      the name, so the symbol's row keeps its badge on one line. */
   .tvNameRow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  /* THE WATCH STAR (personal.js starButton): kept in this browser only. */
+  .tvNameRow .cStar { flex: none; background: transparent; border: 0; color: var(--dimmer, #5f6b7c); font-size: 20px; line-height: 1; cursor: pointer;
+    padding: 4px; min-width: 32px; min-height: 32px; border-radius: 8px; }
+  .tvNameRow .cStar[aria-pressed="true"] { color: #f5a524; }
+  .tvNameRow .cStar:hover { color: var(--ink, #eef2f7); background: rgba(255,255,255,0.05); }
   .tvNameRow .tvName { min-width: 0; }
   .tvCopy { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: 6px;
     border: 1px solid var(--line); background: transparent; color: var(--dim); cursor: pointer; }
@@ -1254,5 +1259,7 @@
 <script src="/token.js"></script>
 <script src="/sharing.js"></script>
 <script src="/sharing-token.js"></script>
+<script src="/personal.js"></script>
+<script src="/notify.js"></script>
 </body>
 </html>

@@ -68,6 +68,9 @@ const PAGES = [
   ["/docs.html", "Docs"],
   // WHERE HOLDER SHARING IS SEEN, in the bar on every page (the owner looked for it).
   ["/sharing.html?" + pair, "Holder fees"],
+  // THE PERSONAL PAGES (Sprint 3): the portfolio in the bar, the creator's dashboard from it.
+  ["/portfolio.html?" + pair, "Portfolio"],
+  ["/creator.html?" + pair, null],
   // MOVING A COMMUNITY: linked from the docs and the launch form, not the bar.
   ["/migrate.html?" + pair, null],
 ];
@@ -87,7 +90,7 @@ test("every page carries the same bar, and no page throws", async ({ page }) => 
     await page.goto(url);
     await barReady(page);
     const nav = await page.locator("#siteBar .cbNav a").allTextContents();
-    expect(nav, url + ": the nav differs").toEqual(["$CURB", "Launches", "Markets", "Holder fees", "Docs"]);
+    expect(nav, url + ": the nav differs").toEqual(["$CURB", "Launches", "Markets", "Portfolio", "Holder fees", "Docs"]);
     expect(await page.locator("#barConnect").count(), url + ": not one Connect button").toBe(1);
     expect(await page.locator("#siteBar .cbCta").count(), url + ": no call to action").toBe(1);
     // THE PROJECT'S SOCIALS, X THEN TELEGRAM, each in a new tab with no opener.
@@ -106,9 +109,10 @@ test("every page carries the same bar, and no page throws", async ({ page }) => 
     }
     // AT EVERY WIDTH, a phone's included: the bar stays inside its own box and
     // never takes the page sideways. Each width is just past one of the bar's
-    // steps (topbar.css), where it is widest for what it shows; it ran past its
-    // box from 1599px down and took the page sideways below 1180px.
-    for (const width of [375, 760, 901, 1101, 1181, 1280, 1440, 1600]) {
+    // steps (topbar.css), where it is widest for what it shows; with six pages
+    // it ran past its box at 1181, 1440 and 1600px and took the page sideways
+    // at 901px.
+    for (const width of [375, 401, 601, 760, 901, 1181, 1280, 1440, 1600, 1700, 1900, 2200]) {
       await page.setViewportSize({ width, height: 800 });
       const fit = await page.evaluate(() => {
         const inner = document.querySelector("#siteBar .cbInner");

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="base:app_id" content="6adb5cfb9fd7480a0f113787" />
+<title>Curb · Portfolio</title>
+<!-- FROM THE SITE'S ROOT: this page is also served at /portfolio (web/_redirects,
+     web/vercel.json, web/e2e/serve.js). -->
+<link rel="icon" href="/curb-mark.svg" />
+<link rel="stylesheet" href="/topbar.css" />
+<link rel="stylesheet" href="/personal.css" />
+<meta name="description" content="Your Curb tokens and what they are worth, the holder fees they earned you, the tokens you launched, and the ones you watch." />
+<meta property="og:site_name" content="Curb" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Portfolio · Curb" />
+<meta property="og:description" content="Your Curb tokens and what they are worth, the holder fees they earned you, the tokens you launched, and the ones you watch." />
+<meta property="og:image" content="https://curbfun.xyz/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Curb: launch coins paired with ETH, stocks and more" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@curbfun" />
+<script src="/config.js"></script>
+<script src="/region.js"></script>
+<script src="/multicall.js"></script>
+</head>
+<body>
+<header id="siteBar" data-page="portfolio"></header>
+<script src="/topbar.js"></script>
+<!-- THE PORTFOLIO: what an address holds among Curb's launches and what it is
+     worth, the holder fees it earned, the tokens it launched; and the tokens
+     this browser watches, which are kept here and nowhere else. Nothing is
+     signed on this page: claims are on Holder fees and on each token's page. -->
+<main class="pPage" id="portfolioPage">
+  <h1>Portfolio</h1>
+  <p class="lede">Your Curb tokens and what they are worth, the fees holding them earned you, and the tokens you launched.</p>
+  <form class="pWho" id="pWho" autocomplete="off">
+    <input id="pAddr" name="a" placeholder="Look up any address: 0x…" spellcheck="false" inputmode="text" aria-label="Address" />
+    <button class="btn ghost" type="submit">Look up</button>
+  </form>
+  <p id="msg" hidden></p>
+  <p id="pFor" class="pFor" hidden></p>
+  <div id="pBody" hidden>
+    <section id="pTiles" class="pTiles" aria-label="Figures"></section>
+    <section class="pCard" id="pHoldCard">
+      <h2>Tokens held</h2>
+      <div id="pHold"></div>
+    </section>
+    <section class="pCard" id="pFeesCard">
+      <h2>Holder fees <small>from tokens that share their fees</small></h2>
+      <div id="pFees"></div>
+    </section>
+    <section class="pCard" id="pMadeCard">
+      <h2>Launched <small id="pMadeLink"></small></h2>
+      <div id="pMade"></div>
+    </section>
+    <p id="pAsOf" class="pNote"></p>
+  </div>
+  <section class="pCard" id="pWatchCard">
+    <h2>Watching <small>kept in this browser only</small></h2>
+    <div id="pNotify" class="pNotify"></div>
+    <div id="pWatch"></div>
+  </section>
+</main>
+<script src="/keccak.js"></script>
+<script src="/abi.js"></script>
+<script src="/token-meta.js"></script>
+<script src="/prices.js"></script>
+<script src="/sharing.js"></script>
+<script src="/sharing-page.js"></script>
+<script src="/creator-stats.js"></script>
+<script src="/promo.js"></script>
+<script src="/personal.js"></script>
+<script src="/notify.js"></script>
+<script src="/portfolio.js"></script>
+</body>
+</html>

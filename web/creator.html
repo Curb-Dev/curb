@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="base:app_id" content="6adb5cfb9fd7480a0f113787" />
+<title>Curb · Creator</title>
+<!-- FROM THE SITE'S ROOT: this page is also served at /creator (web/_redirects,
+     web/vercel.json, web/e2e/serve.js). -->
+<link rel="icon" href="/curb-mark.svg" />
+<link rel="stylesheet" href="/topbar.css" />
+<link rel="stylesheet" href="/personal.css" />
+<meta name="description" content="A creator's Curb launches: their volume, new buyers, holders, returning traders, busiest hours, and the fees they earned." />
+<meta property="og:site_name" content="Curb" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Creator · Curb" />
+<meta property="og:description" content="A creator's Curb launches: their volume, new buyers, holders, returning traders, busiest hours, and the fees they earned." />
+<meta property="og:image" content="https://curbfun.xyz/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Curb: launch coins paired with ETH, stocks and more" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@curbfun" />
+<script src="/config.js"></script>
+<script src="/region.js"></script>
+<script src="/multicall.js"></script>
+</head>
+<body>
+<header id="siteBar" data-page="creator"></header>
+<script src="/topbar.js"></script>
+<!-- THE CREATOR'S DASHBOARD: every launch the registry names this address the
+     beneficiary of, and what the chain and the site's index say of them. Nothing
+     is signed here; Claim is on each token's page. -->
+<main class="pPage" id="creatorPage">
+  <h1>Creator</h1>
+  <p class="lede">Your launches: how they trade, who holds them, and what they earned you.</p>
+  <form class="pWho" id="pWho" autocomplete="off">
+    <input id="pAddr" name="a" placeholder="Look up any creator: 0x…" spellcheck="false" inputmode="text" aria-label="Creator address" />
+    <button class="btn ghost" type="submit">Look up</button>
+  </form>
+  <p id="msg" hidden></p>
+  <p id="pFor" class="pFor" hidden></p>
+  <div id="pBody" hidden>
+    <section id="pTiles" class="pTiles" aria-label="Figures"></section>
+    <section class="pCard" id="pClaimCard">
+      <h2>Claimable now <small>per asset, across your launches</small></h2>
+      <div id="pClaim" class="pAssets"></div>
+      <p class="pNote">The fee escrow and the hook keep one balance for each asset you are paid in, however many launches paid into it, so each is counted once. Claim it on any of that asset's token pages.</p>
+    </section>
+    <nav id="pPick" class="pPick" aria-label="Which launch the charts show"></nav>
+    <section class="pGrid">
+      <div class="pCard"><h2>New buyers <small id="pBuyersSpan">per day, UTC</small></h2><div id="pBuyers" class="pChart"></div></div>
+      <div class="pCard"><h2>Holders <small>at each day's end</small></h2><div id="pHolders" class="pChart"></div></div>
+      <div class="pCard pWide"><h2>Busiest hours <small>trades by weekday and hour, UTC</small></h2><div id="pHeat" class="pHeat"></div></div>
+    </section>
+    <section class="pCard pAfterGrid">
+      <h2>Launches</h2>
+      <div id="pList"></div>
+    </section>
+    <section class="pCard pShareBox" id="pShare">
+      <h2>Share your stats</h2>
+      <canvas id="pCardImg" width="1200" height="675" aria-label="Your creator stats as an image"></canvas>
+      <div class="pActs">
+        <button type="button" class="btn" id="pDownload">Download image</button>
+        <a class="btn ghost" id="pShareX" target="_blank" rel="noreferrer noopener" hidden>Post on X</a>
+      </div>
+      <p class="pNote">The image carries the same figures as this page.</p>
+    </section>
+    <p id="pAsOf" class="pNote"></p>
+  </div>
+</main>
+<script src="/keccak.js"></script>
+<script src="/abi.js"></script>
+<script src="/token-meta.js"></script>
+<script src="/prices.js"></script>
+<script src="/sharing.js"></script>
+<script src="/creator-stats.js"></script>
+<script src="/promo.js"></script>
+<script src="/personal.js"></script>
+<script src="/notify.js"></script>
+<script src="/charts.js"></script>
+<script src="/creator.js"></script>
+</body>
+</html>

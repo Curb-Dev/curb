@@ -87,7 +87,7 @@ function testConfig() {
 /// THE PAGES BY NAME, as vercel.json and _redirects serve them.
 const CLEAN = {
   launchpad: "app.html", launches: "browse.html", markets: "markets.html", curb: "curb.html", docs: "docs.html",
-  migrate: "migrate.html", terms: "terms.html", sharing: "sharing.html",
+  migrate: "migrate.html", terms: "terms.html", sharing: "sharing.html", portfolio: "portfolio.html", creator: "creator.html",
 };
 
 /// WHERE THE VISITOR IS, AS VERCEL ANSWERS /region (vercel.json): region-us.json

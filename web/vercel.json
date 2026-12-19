@@ -12,6 +12,8 @@
     { "source": "/migrate", "destination": "/migrate.html" },
     { "source": "/terms", "destination": "/terms.html" },
     { "source": "/sharing", "destination": "/sharing.html" },
+    { "source": "/portfolio", "destination": "/portfolio.html" },
+    { "source": "/creator", "destination": "/creator.html" },
     { "source": "/region", "has": [{ "type": "header", "key": "x-vercel-ip-country", "value": { "inc": ["US", "PR", "GU", "VI", "AS", "MP", "UM"] } }], "destination": "/region-us.json" },
     { "source": "/region", "has": [{ "type": "header", "key": "x-vercel-ip-country" }], "missing": [{ "type": "header", "key": "x-vercel-ip-country", "value": { "inc": ["US", "PR", "GU", "VI", "AS", "MP", "UM"] } }], "destination": "/region.json" },
     { "source": "/region", "missing": [{ "type": "header", "key": "x-vercel-ip-country" }], "destination": "/region-unknown.json" },

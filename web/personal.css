@@ -1,0 +1,127 @@
+/* THE PERSONAL PAGES: /creator (creator.html) and /portfolio (portfolio.html).
+   Phone first - one column, figures two to a row - and wider from 720px. */
+:root {
+  color-scheme: dark;
+  --bg: #080b11; --panel: #0e131b; --panel2: #131a24; --line: #1d2633;
+  --ink: #eef2f7; --dim: #94a0b0; --dimmer: #5f6b7c;
+  --paint: #0052ff; --paint-hi: #2a6dff; --good: #3ddc97; --bad: #ff6b6b; --warn: #f5a524;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); }
+a { color: var(--paint-hi); }
+.pPage { max-width: 1040px; margin: 0 auto; padding: 20px 14px 96px; }
+.pPage h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+.pPage .lede { color: var(--dim); margin: 0 0 16px; font-size: 15px; line-height: 1.45; }
+.pPage h2 { font-size: 15px; margin: 0 0 10px; font-weight: 650; display: flex; align-items: baseline; gap: 8px; }
+.pPage h2 small { color: var(--dimmer); font-weight: 500; font-size: 12px; }
+#msg { font-size: 13px; color: var(--dim); margin: 0 0 14px; }
+#msg.err { color: var(--bad); }
+
+/* WHOSE PAGE IT IS: the address, and a field to look up another. */
+.pWho { display: flex; gap: 8px; margin: 0 0 14px; }
+.pWho input { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); color: var(--ink); border-radius: 10px;
+  padding: 11px 12px; font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pWho input:focus { outline: 2px solid var(--paint-hi); outline-offset: 1px; }
+.btn { background: var(--paint); color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font: 600 14px inherit; font-family: inherit;
+  cursor: pointer; white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
+.btn:hover { background: var(--paint-hi); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+.btn.ghost:hover { border-color: var(--dim); }
+.pFor { color: var(--dim); font-size: 13px; margin: 0 0 16px; overflow-wrap: anywhere; }
+.pFor b { color: var(--ink); font-weight: 600; }
+
+/* THE FIGURES: two to a row on a phone, up to six wide. */
+.pTiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.pTile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+.pTile .k { display: block; color: var(--dim); font-size: 12px; margin-bottom: 6px; }
+.pTile .v { display: block; font-size: 20px; font-weight: 750; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.pTile .s { display: block; color: var(--dimmer); font-size: 12px; margin-top: 4px; line-height: 1.35; }
+.pTile.good .v { color: var(--good); }
+
+.pCard { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 0 0 14px; min-width: 0; }
+.pGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.pGrid .pCard { margin: 0; }
+.pAfterGrid { margin-top: 14px; }
+.pNote { color: var(--dimmer); font-size: 12px; line-height: 1.45; margin: 8px 0 0; }
+.pEmpty { color: var(--dim); font-size: 14px; margin: 6px 0; }
+
+/* WHICH LAUNCH THE CHARTS SAY: chips, scrolled sideways on a phone. */
+.pPick { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; margin: 0 0 4px; scrollbar-width: thin; }
+.pPick button { flex: none; background: var(--panel); border: 1px solid var(--line); color: var(--dim); border-radius: 999px;
+  padding: 8px 14px; font: 600 13px inherit; font-family: inherit; cursor: pointer; min-height: 36px; }
+.pPick button[aria-pressed="true"] { background: var(--panel2); color: var(--ink); border-color: var(--paint-hi); }
+
+/* CHARTS: SVG drawn to the box's width. */
+.pChart { width: 100%; height: 170px; }
+.pChart svg { display: block; width: 100%; height: 100%; }
+.pChart text { fill: var(--dimmer); font-size: 11px; font-family: inherit; }
+.pHeat { overflow-x: auto; }
+.pHeat table { border-collapse: separate; border-spacing: 2px; font-size: 10px; color: var(--dimmer); margin: 0 auto; }
+.pHeat td { width: 12px; height: 14px; border-radius: 3px; padding: 0; background: var(--panel2); }
+.pHeat th { font-weight: 500; padding: 0 4px 0 0; text-align: right; }
+.pHeat thead th { text-align: center; padding: 0 0 2px; font-size: 9px; }
+.pLegend { display: flex; gap: 6px; align-items: center; color: var(--dimmer); font-size: 11px; margin-top: 8px; justify-content: flex-end; }
+.pLegend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+
+/* THE LAUNCHES: a card each on a phone, a table from 720px. */
+.pList { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pList th { color: var(--dimmer); font-weight: 500; font-size: 12px; text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.pList th:first-child { text-align: left; }
+.pList td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.pList td:first-child { text-align: left; white-space: normal; }
+.pList tr:last-child td { border-bottom: 0; }
+.pTok { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pTok img, .pTok .mono { width: 34px; height: 34px; border-radius: 50%; flex: none; object-fit: cover; background: var(--panel2); }
+.pTok .mono { display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; }
+.pTok a { color: var(--ink); text-decoration: none; font-weight: 650; }
+.pTok a:hover { text-decoration: underline; }
+.pTok small { display: block; color: var(--dimmer); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.pChip { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); margin-left: 6px; font-weight: 500; }
+.pChip.grad { color: var(--good); border-color: rgba(61,220,151,0.45); }
+.pChip.share { color: var(--warn); border-color: rgba(245,165,36,0.45); }
+.cStar { background: transparent; border: 0; color: var(--dimmer); font-size: 20px; line-height: 1; cursor: pointer; padding: 6px; min-width: 36px; min-height: 36px; }
+.cStar[aria-pressed="true"] { color: var(--warn); }
+.cStar:hover { color: var(--ink); }
+
+/* PER ASSET: what can be claimed, and where. */
+.pAssets { display: grid; gap: 8px; }
+.pAsset { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--panel2);
+  border-radius: 10px; flex-wrap: wrap; }
+.pAsset b { font-size: 16px; }
+.pAsset span { color: var(--dim); font-size: 13px; }
+
+/* THE SHARE CARD. */
+.pShareBox canvas { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); display: block; background: #080b11; }
+.pActs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.pActs [hidden] { display: none; }
+
+@media (max-width: 719px) {
+  /* THE TABLE AS CARDS: each cell on its own line with its column's name. */
+  .pList thead { display: none; }
+  .pList, .pList tbody, .pList tr, .pList td { display: block; width: 100%; }
+  .pList tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .pList tr:last-child { border-bottom: 0; }
+  .pList td { border: 0; padding: 4px 0; display: flex; justify-content: space-between; gap: 12px; white-space: normal; }
+  .pList td::before { content: attr(data-label); color: var(--dimmer); font-size: 12px; }
+  .pList td:first-child::before { content: none; }
+  .pList td:first-child { padding-bottom: 8px; }
+}
+@media (min-width: 720px) {
+  .pPage { padding: 28px 20px 96px; }
+  .pPage h1 { font-size: 30px; }
+  .pTiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pGrid .pWide { grid-column: 1 / -1; }
+  .pChart { height: 200px; }
+  .pHeat td { width: 18px; height: 18px; }
+}
+@media (min-width: 1000px) {
+  .pTiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+.pRule { display: inline-flex; align-items: center; gap: 8px; }
+.pRule input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--paint-hi); margin: 0; }
+.pPage select { background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; min-height: 34px; }
+.pPage select:disabled { opacity: 0.5; }
+.pNotify .pActs { margin: 0 0 6px; }
