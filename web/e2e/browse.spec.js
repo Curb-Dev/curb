@@ -2596,7 +2596,7 @@ test("the hero: one line and the Launch button, and the registry's first launch 
 // ================================================================== the hero from $CURB's second day
 //
 // WHAT THE FRONT PAGE'S CARD RUNS ON ONCE ITS LAUNCH IS A DAY OLD: the rescan
-// every two minutes, the day read as the 43,200 blocks below the head where
+// every two minutes, the day read as the 432,000 blocks below the head where
 // there is no anvil_metadata, the price a day back read at that block, and a
 // launch that trades in its pool. Each on a copy of the chain thrown away after
 // it.
@@ -2782,17 +2782,17 @@ test("the hero's rescan: a trade made after the page loaded is one new point on 
 });
 
 /// A LAUNCH OLDER THAN A DAY, AS ON BASE ITSELF. There is no anvil_metadata, so
-/// the day is the 43,200 blocks below the head and not the fork's own; the
+/// the day is the 432,000 blocks below the head and not the fork's own; the
 /// endpoint limits a log range (to 1,000 blocks here) and is busy once; and the
 /// change is against the price at the block a day back, read at that block -
 /// not against the first trade of the day, nor the launch's first price.
 ///
-/// THE HEAD IS SAID TO BE A DAY ON: its number 43,200 blocks past the block
+/// THE HEAD IS SAID TO BE A DAY ON: its number 432,000 blocks past the block
 /// after the first buy, its time a day after the second buy less ten minutes,
 /// and the blocks above the real head answer no logs. A day of this fork's
 /// blocks takes minutes to mine.
-test("the hero on a launch older than a day: the day's 43,200 blocks without anvil_metadata, through a log limit and a 429, and its change against the price a day back", async ({ browser }) => {
-  test.setTimeout(240_000);
+test("the hero on a launch older than a day: the day's 432,000 blocks without anvil_metadata, through a log limit and a 429, and its change against the price a day back", async ({ browser }) => {
+  test.setTimeout(420_000);
   const snap = await rpcRaw("evm_snapshot", []);
   try {
     const token = await launchThroughForm(browser, APP.factory, "Hero Old", "HOLD");
@@ -2804,7 +2804,7 @@ test("the hero on a launch older than a day: the day's 43,200 blocks without anv
     const dayAgo = parseInt(first.blockNumber, 16);
     const latest = await rpcRaw("eth_getBlockByNumber", ["latest", false]);
     const real = parseInt(latest.number, 16);
-    const head = dayAgo + 43200;
+    const head = dayAgo + 432000;
     const secondTs = parseInt((await rpcRaw("eth_getBlockByNumber", [second.blockNumber, false])).timestamp, 16);
     const now = secondTs + 86400 - 600;
     const LIMIT = 1000;
@@ -2844,7 +2844,7 @@ test("the hero on a launch older than a day: the day's 43,200 blocks without anv
     await p.goto(heroUrl(APP.lens, { featured: token }));
     await expect(p.locator("#heroCard")).toHaveAttribute("href", new RegExp("token/" + token, "i"), { timeout: 30_000 });
     // THE DAY'S LINE: the price a day back, the second buy, and the price now.
-    await expect.poll(() => heroPoints(p), { timeout: 90_000, message: "the day's line is not its three points" }).toBe(3);
+    await expect.poll(() => heroPoints(p), { timeout: 300_000, message: "the day's line is not its three points" }).toBe(3);
     await expect(p.locator("#heroChg")).toHaveText(HERO_CHANGE, { timeout: 30_000 });
 
     // THE CHANGE IS AGAINST THE PRICE A DAY BACK, read at that block.
@@ -2859,9 +2859,9 @@ test("the hero on a launch older than a day: the day's 43,200 blocks without anv
     const shown = changeOf(await p.locator("#heroChg").textContent());
     expect(Math.abs(shown - want), `the change ${shown}% is not against the price a day back (${want.toFixed(2)}%)`).toBeLessThan(0.15);
 
-    // THE DAY WAS THE 43,200 BLOCKS BELOW THE HEAD, read in the endpoint's windows.
+    // THE DAY WAS THE 432,000 BLOCKS BELOW THE HEAD, read in the endpoint's windows.
     expect(seen.meta, "anvil_metadata was never asked, so its absence was not met").toBeGreaterThan(0);
-    expect(Math.min(...seen.served.map(([a]) => a)), "the day did not start 43,200 blocks below the head").toBe(head - 43200);
+    expect(Math.min(...seen.served.map(([a]) => a)), "the day did not start 432,000 blocks below the head").toBe(head - 432000);
     expect(Math.max(...seen.served.map(([, b]) => b)), "the day did not reach the head").toBe(head);
     expect(seen.refused, "the log limit was met more than once: it was not learnt").toBe(1);
     expect(seen.busy, "no read was rate-limited, so this proves nothing about it").not.toBeNull();
@@ -2870,6 +2870,86 @@ test("the hero on a launch older than a day: the day's 43,200 blocks without anv
     const narrow = seen.served.filter(([a, b]) => b !== head && b - a + 1 !== LIMIT);
     expect(narrow, "windows narrower than the endpoint's limit were asked for").toEqual([]);
     await p.close();
+  } finally {
+    await rpcRaw("evm_revert", [snap]);
+  }
+});
+
+/// THE DAY FROM THE HISTORY FILE, THE CHAIN ONLY AFTER IT (browse.js heroIndex).
+/// On the site's own endpoint the card reads the featured launch's history file
+/// (/sharing/<chain>/history/<token>.json) up to its last block and asks the
+/// chain only for the blocks after it - a day is 432,000 blocks on Base. The
+/// file here holds both buys and ends at the second, so a page that used it
+/// draws the line without reading a block at or below that one. And a file with
+/// one log that is not the curve's is not used at all: the page reads the
+/// whole day from the chain, as with no file.
+test("the hero reads its day from the launch's history file and the chain only after it, and drops a file with a log that is not its curve's", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const snap = await rpcRaw("evm_snapshot", []);
+  try {
+    const token = await launchThroughForm(browser, APP.factory, "Hero Filed", "HFIL");
+    const curve = (await curveOf(APP.lens, token)).toLowerCase();
+    const first = await buyNvdaCurve(curve, 10n ** 8n);
+    const second = await buyNvdaCurve(curve, 2n * 10n ** 8n);
+    const chainId = parseInt(await rpcRaw("eth_chainId", []), 16);
+    const meta = await rpcRaw("anvil_metadata", []);
+    const fileFrom = Number(meta.forkedNetwork.forkBlockNumber) + 1;
+    const fileTo = parseInt(second.blockNumber, 16);
+    const logs = await rpcRaw("eth_getLogs", [{ address: curve, topics: [[HERO_BUY_TOPIC, HERO_SELL_TOPIC]],
+      fromBlock: "0x" + fileFrom.toString(16), toBlock: "0x" + fileTo.toString(16) }]);
+    expect(logs.length, "the file would not hold both buys").toBe(2);
+    const fileLog = (l) => ({ address: l.address.toLowerCase(), topics: l.topics.map((t) => t.toLowerCase()), data: l.data,
+      blockNumber: l.blockNumber, logIndex: l.logIndex, transactionHash: l.transactionHash });
+    const file = (curveLogs) => JSON.stringify({ schema: "curb.history/1", chainId, token, curve, from: fileFrom, to: fileTo,
+      curveLogs, transfers: [], routerSold: [], swaps: [], fees: [] });
+
+    // THE SITE'S OWN ENDPOINT IS THE LINK'S, so the card may use the file.
+    const ownConfig = require("./serve.js").testConfig() + "\nwindow.CURB_SITE.featured = " + JSON.stringify([token]) +
+      ";\nwindow.CURB_SITE.rpc = " + JSON.stringify(STATE.rpc) + ";\nwindow.CURB_SITE.chainId = " + chainId + ";\n";
+    const open = async (body) => {
+      const p = await heroPage(browser);
+      const reads = [];
+      const asked = { file: 0 };
+      await p.route(/\/config\.js(\?.*)?$/, (route) =>
+        route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: ownConfig }));
+      await p.route("**/sharing/" + chainId + "/history/**", (route) => {
+        if (route.request().url().toLowerCase().endsWith("/" + token + ".json")) {
+          asked.file += 1;
+          return route.fulfill({ status: 200, contentType: "application/json", body });
+        }
+        return route.fulfill({ status: 404, body: "" });
+      });
+      await p.route("**/*", async (route) => {
+        const msg = rpcMsg(route);
+        if (msg && !Array.isArray(msg) && msg.method === "eth_getLogs") {
+          const f = msg.params[0];
+          if (String(f.address || "").toLowerCase() === curve) reads.push([parseInt(f.fromBlock, 16), parseInt(f.toBlock, 16)]);
+        }
+        return route.fallback();
+      });
+      await p.goto(heroUrl(APP.lens, { featured: token }));
+      await expect(p.locator("#heroCard")).toHaveAttribute("href", new RegExp("token/" + token, "i"), { timeout: 30_000 });
+      await expect.poll(() => heroPoints(p), { timeout: 60_000, message: "the line was never drawn" }).toBeGreaterThanOrEqual(3);
+      await expect(p.locator("#heroChg")).toHaveText(HERO_CHANGE, { timeout: 30_000 });
+      return { p, reads, asked };
+    };
+
+    // THE FILE AS WRITTEN: both buys from it, the chain only after its last block.
+    const used = await open(file(logs.map(fileLog)));
+    expect(used.asked.file, "the card never asked for the launch's history file").toBeGreaterThan(0);
+    expect(used.reads.filter(([a]) => a <= fileTo), "the card read from the chain blocks the file holds").toEqual([]);
+    const points = await heroPoints(used.p);
+    await used.p.close();
+
+    // A STRANGER'S LOG IN IT: the file is dropped and the day read from the chain.
+    const bad = logs.map(fileLog);
+    bad[0] = { ...bad[0], address: "0x" + "ab".repeat(20) };
+    const dropped = await open(file(bad));
+    expect(dropped.asked.file, "the card never asked for the launch's history file").toBeGreaterThan(0);
+    expect(Math.min(...dropped.reads.map(([a]) => a)), "the card kept a file with a log that is not its curve's")
+      .toBeLessThanOrEqual(parseInt(first.blockNumber, 16));
+    expect(await heroPoints(dropped.p), "the chain and the file drew different lines").toBe(points);
+    await dropped.p.close();
   } finally {
     await rpcRaw("evm_revert", [snap]);
   }
@@ -2921,7 +3001,7 @@ test("the hero on a graduated launch: its change from its pool's price, and the 
     };
     const meta = await rpcRaw("anvil_metadata", []);
     const head = await rpcRaw("eth_getBlockByNumber", ["latest", false]);
-    const from = "0x" + Math.max(parseInt(head.number, 16) - 43200, Number(meta.forkedNetwork.forkBlockNumber) + 1).toString(16);
+    const from = "0x" + Math.max(parseInt(head.number, 16) - 432000, Number(meta.forkedNetwork.forkBlockNumber) + 1).toString(16);
     const curveLogs = await rpcRaw("eth_getLogs", [{ address: curve, topics: [[HERO_BUY_TOPIC, HERO_SELL_TOPIC]], fromBlock: from, toBlock: head.number }]);
     const swaps = await rpcRaw("eth_getLogs", [{ address: HERO_POOL_MANAGER, topics: [HERO_SWAP_TOPIC, poolId], fromBlock: from, toBlock: head.number }]);
     expect(swaps.length, "no swap in the launch's pool, so its line proves nothing about swaps").toBeGreaterThan(0);

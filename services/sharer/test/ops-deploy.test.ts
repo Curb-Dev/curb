@@ -160,6 +160,27 @@ test('history-index.yml: the launches for agents run after the index, never turn
   assert.ok(!/_KEY\b|secrets\.(?!SHARING_RPC_URLS|SHARING_DATA_REPO_TOKEN)\w+/.test(steps[at]), 'no other secret, no key');
 });
 
+test('history-index.yml: each run asks for the next after the index, passed or failed, with only the right to start a workflow', () => {
+  const y = wf('history-index.yml').replace(/^\s*#.*$/gm, '');
+  const at = y.indexOf('\n  next:\n');
+  assert.ok(at > y.indexOf('\n  index:\n') && y.indexOf('\n  index:\n') > 0, 'a job "next" after the job "index"');
+  const job = y.slice(at);
+  assert.ok(!/\n  \w+:\n/.test(job.slice(1)), 'it is the last job');
+  assert.match(job, /\n    needs: index\n/, 'after the index');
+  assert.match(job, /\n    if: \$\{\{ !cancelled\(\) && github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\) \}\}\n/,
+    'whether the index passed or failed, never once cancelled, and only on the default branch');
+  assert.match(job, /\n    permissions:\n      actions: write\n    steps:/, 'only the right to start a workflow');
+  assert.ok(!/secrets\.|environment:|_KEY|contents: write/.test(job), 'no secret, no environment, no key, no write to the repository');
+  assert.match(job, /\n\s+GH_TOKEN: \$\{\{ github\.token \}\}\n/);
+  assert.match(job, /\n\s+sleep 540\n/, 'about fifteen minutes from one run to the next');
+  assert.match(job, /\n\s+gh workflow run history-index\.yml --ref "\$BRANCH" && exit 0\n/, 'this workflow, on the default branch');
+  assert.match(job, /\n\s+BRANCH: \$\{\{ github\.event\.repository\.default_branch \}\}\n/);
+  assert.match(job, /\n\s+timeout-minutes: 15\n/);
+  // The chain needs the schedule as its restart and the group as its fold.
+  assert.match(y, /schedule:\n\s+- cron:/);
+  assert.match(y, /\nconcurrency:\n\s+group: history-index\n\s+cancel-in-progress: false/);
+});
+
 test('the keeper workflow: the sharing-mainnet environment, the standby flag, the keys from secrets', () => {
   const y = wf('sharing-keeper.yml');
   assert.match(y, /environment: sharing-mainnet/);

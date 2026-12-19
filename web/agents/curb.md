@@ -53,7 +53,7 @@ All are GET, need no key, and allow any origin (CORS). Cache each answer for 5 m
 
 ### Launches
 
-`GET https://curbfun.xyz/sharing/8453/launches.json` (schema `curb.launches/1`). Checked every 15 minutes, written when something changed, and at least every 6 hours. Served as `text/plain`: parse it as JSON whatever the content type says.
+`GET https://curbfun.xyz/sharing/8453/launches.json` (schema `curb.launches/1`). Checked about every 15 minutes (GitHub Actions; a run can start late), written when something changed, and at least every 6 hours. Served as `text/plain`: parse it as JSON whatever the content type says.
 
 - `asOf`: `{ block, timestamp }`, the Base block `status`, `progress`, `taxBps` and `holderSharing.distributor` were read at. Always say it.
 - `statsAsOf`: `{ block, timestamp }` or null: the block `activity`, the `holderSharing` amounts and `platform.byQuote` were counted at. They come from stats.json, which is rewritten only when a count changes, so this can be older than `asOf`. Say it beside those numbers.

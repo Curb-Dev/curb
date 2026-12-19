@@ -1312,6 +1312,18 @@ the same way. Do this again after every change to the repository's settings.
 - GitHub **switches scheduled workflows off after 60 days without a commit**
   to the repository. If that happens, GitHub emails you; press "Enable
   workflow" in the Actions tab.
+- **`history-index` STARTS ITS OWN NEXT RUN.** From 15 November 2026 GitHub
+  ran its `*/15` schedule only a few times a day (a median of about 8 hours
+  apart, up to 26), so a new launch reached its page's history file and the
+  announcement channel hours late. Since 19 December 2026 each run ends with
+  the job `next`: it waits nine minutes and asks for one more run on `main`
+  with the run's own token, which may only start a workflow. So a run starts
+  about every fifteen minutes, whatever the schedule does. The concurrency
+  group keeps one run going and one waiting, so a scheduled run never doubles
+  the chain, and the schedule restarts it if a request failed. To stop the
+  chain: Actions → `history-index` → "Disable workflow" (both stop). If GitHub
+  switched it off for 60 days without a commit, "Enable workflow", then "Run
+  workflow" from `main` once, to start the chain again.
 - **THE STANDBY ALONE.** By the owner's decision of 16 October 2026 there is
   no keeper host yet: the `sharing-keeper` workflow is the only keeper. With
   no `ops/status.json` ever written it acts on every run ("no primary

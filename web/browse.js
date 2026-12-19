@@ -2270,6 +2270,11 @@ const POOL_MANAGER = "0x498581ff718922c3f8e6a244956af099b2652b2b";
 /// WETH on Base: the pair the front page features.
 const HERO_WETH = "0x4200000000000000000000000000000000000006";
 const DAY_S = 86400;
+/// BASE MAKES A BLOCK EVERY 0.2 SECONDS (services/sharer/RUNBOOK.md part 6.1),
+/// so the card's day is 432,000 blocks. It was counted at 2 seconds a block -
+/// BASE_BLOCK_S above, which the launch-time lookback still uses - and so
+/// covered the last 2.4 hours while the card said 24.
+const HERO_BLOCK_S = 0.2;
 /// Block times read for the line, the latest trades first; older ones are left out.
 const HERO_TIMES_MAX = 150;
 const HERO_RESCAN_MS = 2 * 60 * 1000;
@@ -2300,17 +2305,79 @@ function spotNow(v) {
 }
 
 /// THE HERO'S LOG WINDOW, learnt for the visit as "Just bought"'s is: it starts
-/// at the public endpoint's 2,000 blocks, or the ceiling the launch-time scan
-/// already learnt, and a range or result-size refusal halves it for every
-/// later read of the endpoint.
+/// at the ceiling config.js states for the log endpoint (logsCeiling: 10,000
+/// blocks on the site's own), else at the public endpoint's 2,000 blocks, and
+/// never above what the launch-time scan already learnt; a range or
+/// result-size refusal halves it for every later read of the endpoint.
 const heroWin = { rpc: "", size: LOG_WINDOW };
+const heroStartWindow = (rpc) => Math.min(logsCeiling(rpc) || LOG_WINDOW, times.cap);
+
+/// THE FEATURED LAUNCH'S HISTORY FILE (token.js historyIndex): its curve's
+/// trades and its pool's swaps up to a recent block, written by the history
+/// index every quarter of an hour, so the day's line is read from one file and
+/// the chain only after it - without it, a day is 44 reads of 10,000 blocks.
+/// Only on the site's own endpoint and chain, and only a file whose every log
+/// it keeps is the featured curve's (or its pool's, from the PoolManager),
+/// well formed and inside the blocks the file says it covers: any other drops
+/// the file, and the chain is read for the whole day as before. Read on the
+/// card's first scan. Display only. Null when there is none to use.
+const HISTORY_SCHEMA = "curb.history/1";
+const CHECKED_SCHEMA = "curb.history-checked/1";
+const HERO_INDEX_MAX_LOGS = 200000;
+async function heroIndex(rpc, v, latest, from, younger) {
+  const site = window.CURB_SITE || {};
+  const own = typeof site.rpc === "string" ? site.rpc.trim() : "";
+  if (!own || rpc !== own || !Number.isSafeInteger(site.chainId)) return null;
+  if (parseInt(await rpcAt(rpc, "eth_chainId", []), 16) !== site.chainId) return null;
+  const base = "/sharing/" + site.chainId + "/history/";
+  const get = (name) => fetch(base + name, { signal: AbortSignal.timeout(10000) })
+    .then((res) => (res.ok ? res.json() : null)).catch(() => null);
+  const [j, c] = await Promise.all([get(String(v.token).toLowerCase() + ".json"), get("checked.json")]);
+  const same = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
+  if (!j || j.schema !== HISTORY_SCHEMA || j.chainId !== site.chainId || !same(j.token, v.token) || !same(j.curve, v.curve)) return null;
+  if (!Number.isInteger(j.from) || !Number.isInteger(j.to) || j.to < j.from || j.to > latest) return null;
+  // IT MUST COVER THE DAY'S START, or the launch be younger than the day (its
+  // file then starts at its first block, and nothing traded before that).
+  if (j.from > from && !younger) return null;
+  const word = (s) => typeof s === "string" && /^0x[0-9a-f]{64}$/.test(s);
+  // DATA IS BYTES, an even count of hex digits; A BLOCK OR LOG INDEX IS A QUANTITY ("0x0").
+  const hexStr = (s) => typeof s === "string" && /^0x([0-9a-fA-F]{2})*$/.test(s);
+  const qty = (s) => typeof s === "string" && /^0x[0-9a-fA-F]{1,16}$/.test(s);
+  const poolId = v.status === 3 && v.poolId ? String(v.poolId).toLowerCase() : "";
+  // EVERY LOG OF A LIST, HELD TO THE LAUNCH: the contract it came from, its
+  // topics, its block. The trades are kept; anything else of the curve's (its
+  // fee sweeps) is checked and passed over.
+  const take = (arr, address, keep, extra) => {
+    if (!Array.isArray(arr) || arr.length > HERO_INDEX_MAX_LOGS) return null;
+    const out = [];
+    for (const l of arr) {
+      if (!l || !same(l.address, address) || !Array.isArray(l.topics) || !l.topics.length || !l.topics.every(word)) return null;
+      if (!hexStr(l.data) || !qty(l.blockNumber) || !qty(l.logIndex) || (extra && !extra(l))) return null;
+      const b = parseInt(l.blockNumber, 16);
+      if (!(b >= j.from && b <= j.to)) return null;
+      if (keep.includes(l.topics[0])) out.push(l);
+    }
+    return out;
+  };
+  const curveLogs = take(j.curveLogs, v.curve, [TOPIC_CURVE_BUY, TOPIC_CURVE_SELL]);
+  const swaps = poolId ? take(j.swaps, POOL_MANAGER, [TOPIC_SWAP], (l) => l.topics.length > 1 && l.topics[1] === poolId) : [];
+  if (!curveLogs || !swaps) return null;
+  // READ FROM WHERE IT IS KNOWN COMPLETE (checked.json, token.js historyIndex):
+  // past the file's own last block once runs since found nothing new - only
+  // for this curve, for the version of the file read here, and not past the
+  // head this scan reads to.
+  const e = c && c.schema === CHECKED_SCHEMA && c.chainId === site.chainId && c.launches && typeof c.launches === "object"
+    ? c.launches[String(v.token).toLowerCase()] : null;
+  const to = e && same(e.curve, v.curve) && e.file === j.to && Number.isInteger(e.to) && e.to > j.to && e.to <= latest ? e.to : j.to;
+  return { to, curveLogs, swaps };
+}
 /// Logs over a block range, in windows the endpoint accepts. REFUSED NOW IS NOT
 /// REFUSED THIS RANGE (logError): a 429, a timeout or a page that is not JSON
 /// is asked again after a pause, LOG_TRIES times, with the window as it was.
 /// Every error used to halve the window, so four 429s in a row left the card
 /// with no line until the next rescan.
 async function heroLogs(rpc, filter, from, to) {
-  if (heroWin.rpc !== rpc) { heroWin.rpc = rpc; heroWin.size = Math.min(LOG_WINDOW, times.cap, logsCeiling(rpc) || LOG_WINDOW); }
+  if (heroWin.rpc !== rpc) { heroWin.rpc = rpc; heroWin.size = heroStartWindow(rpc); }
   const out = [];
   let busy = 0;
   let start = from;
@@ -2366,7 +2433,8 @@ async function scanHero(reg) {
     const head = await rpcAt(rpc, "eth_getBlockByNumber", ["latest", false]);
     const latest = parseInt(head.number, 16);
     const now = parseInt(head.timestamp, 16);
-    const from = Math.max(0, latest - Math.ceil(DAY_S / BASE_BLOCK_S), await forkFloor(rpc));
+    const from = Math.max(0, latest - Math.ceil(DAY_S / HERO_BLOCK_S), await forkFloor(rpc));
+    const younger = Number.isInteger(v.launchedAt) && v.launchedAt > now - DAY_S;
     // ITS RECORD NOW, so the price and the market cap keep up with the trades.
     // COLD: paired with the head read above, so never an answer asked before it.
     const rec = (await callAt(rpc, state.lens, SIGS.launchState + pad(v.token), undefined, true).catch(() => "0x") || "0x").replace(/^0x/, "");
@@ -2376,16 +2444,22 @@ async function scanHero(reg) {
       if (r.status !== 0) Object.assign(v, { status: r.status, quoteReserve: r.quoteReserve, tokenReserve: r.tokenReserve,
         realQuoteReserve: r.realQuoteReserve, totalSupply: r.totalSupply });
     }
-    // ONLY THE BLOCKS NOT YET READ: the whole day on the first scan, what is
-    // new on every scan after it.
-    const scanFrom = hero.scannedTo >= from ? hero.scannedTo + 1 : from;
-    const [curveLogs, swaps] = scanFrom > latest ? [[], []] : await Promise.all([
+    // ONLY THE BLOCKS NOT YET READ: the whole day on the first scan - from the
+    // history file up to its last block where there is one (heroIndex), the
+    // chain after it - and what is new on every scan after it.
+    let scanFrom = hero.scannedTo >= from ? hero.scannedTo + 1 : from;
+    let filed = { curveLogs: [], swaps: [] };
+    if (scanFrom === from) {
+      const ix = await heroIndex(rpc, v, latest, from, younger).catch(() => null);
+      if (ix) { filed = ix; scanFrom = Math.max(from, ix.to + 1); }
+    }
+    const [chainCurve, chainSwaps] = scanFrom > latest ? [[], []] : await Promise.all([
       heroLogs(rpc, { address: v.curve, topics: [[TOPIC_CURVE_BUY, TOPIC_CURVE_SELL]] }, scanFrom, latest),
       v.status === 3 && v.poolId
         ? heroLogs(rpc, { address: POOL_MANAGER, topics: [TOPIC_SWAP, v.poolId] }, scanFrom, latest) : Promise.resolve([]),
     ]);
     if (reg !== state.registry || hero.v !== v) return;
-    for (const l of curveLogs) {
+    for (const l of filed.curveLogs.concat(chainCurve)) {
       const d = (l.data || "0x").replace(/^0x/, "");
       if (d.length < WORD * 4) continue;
       const a = numAt(d, 0), b = numAt(d, 1), fee = numAt(d, 2), tax = numAt(d, 3);
@@ -2397,7 +2471,7 @@ async function scanHero(reg) {
       if (tokens > 0n) hero.trades.push({ block: parseInt(l.blockNumber, 16), index: parseInt(l.logIndex, 16),
         p: (Number(quote) / Number(tokens)) * qScale(v) });
     }
-    for (const l of swaps) {
+    for (const l of filed.swaps.concat(chainSwaps)) {
       const d = (l.data || "0x").replace(/^0x/, "");
       if (d.length < WORD * 3) continue;
       hero.trades.push({ block: parseInt(l.blockNumber, 16), index: parseInt(l.logIndex, 16),
@@ -2417,7 +2491,6 @@ async function scanHero(reg) {
     // starts its line at its first trade. NO TRADE IN THE WINDOW, NO MOVE: a
     // curve's price and a pool's change only by trading, so the price now is
     // the price a day ago.
-    const younger = Number.isInteger(v.launchedAt) && v.launchedAt > start;
     const at = younger ? null : await priceAt(rpc, v, from);
     if (reg !== state.registry || hero.v !== v) return;
     const known = at && isFinite(at) && at > 0;

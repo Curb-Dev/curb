@@ -20,6 +20,20 @@
 # The sharing-mainnet environment's RPC URLs and data repo token, as the
 # keeper uses them; no key is read. Never on a pull request; every action
 # pinned to a commit; one run at a time.
+#
+# EACH RUN STARTS THE NEXT (the job "next"). GitHub runs the */15 schedule far
+# less often than asked: from 15 November 2026 a few times a day, a median of
+# about 8 hours apart, up to 26 hours, so a new launch reached its page's
+# history and the announcement channel hours late. So after the index, "next"
+# waits nine minutes and asks for one more run of this workflow on the default
+# branch, with this run's own token and only the right to start a workflow
+# (actions: write; no secret, no environment). A run asked for that way is the
+# one kind GITHUB_TOKEN may start. The concurrency group keeps at most one run
+# going and one waiting, and a newer waiting run replaces an older one, so two
+# chains (a scheduled run while one is waiting, say) fold back into one. The
+# schedule stays: it restarts the chain if a request fails. A workflow in a
+# public repository is switched off after 60 days without a commit to it; push
+# something or switch it back on in Actions (services/sharer/RUNBOOK.md).
 
 name: history-index
 
@@ -89,3 +103,26 @@ jobs:
           CURB_SHARER_DATA_REPO_TOKEN: ${{ secrets.SHARING_DATA_REPO_TOKEN }}
           ANNOUNCER_TELEGRAM: ${{ secrets.ANNOUNCER_TELEGRAM }}
         run: node scripts/announce.ts
+
+  # THE NEXT RUN, about fifteen minutes after this one started (the note at the
+  # top). Whether the index passed or failed: a failed run is retried by the next.
+  next:
+    needs: index
+    if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: write
+    steps:
+      - name: Wait nine minutes, then ask for the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          sleep 540
+          for attempt in 1 2 3; do
+            gh workflow run history-index.yml --ref "$BRANCH" && exit 0
+            sleep 30
+          done
+          exit 1
