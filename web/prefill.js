@@ -181,6 +181,43 @@ function parse(q, o) {
   return out;
 }
 
+/// A LINK THAT FILLS THE FORM WITH THESE CHOICES (the form's "Copy launch
+/// link"): parse() run backwards. Only the factory and KEYS are written, each
+/// only where parse() would take it - a value it would refuse is left out and
+/// named in `left` - so the link fills on the site exactly what it carries, and
+/// nothing a link may never set (NEVER, LINK_DOES_NOT_FILL) is ever written:
+/// no creator wallet, no dev buy, no description, links or image.
+///
+/// v  { factory, name, symbol, tax, earn }, tax as the form shows it ("2", "1.5")
+/// o  as parse() takes it (siteFactories, hiddenFactories and the limits),
+///    plus site: where the link points (https://curbfun.xyz when not given)
+///
+/// Returns { url, written, left }.
+function build(v, o) {
+  const src = v || {};
+  const q = new URLSearchParams();
+  const written = [], left = [];
+  const given = (x) => x !== undefined && x !== null && String(x) !== "";
+  if (given(src.factory)) {
+    if (offered(src.factory, o.siteFactories, o.hiddenFactories)) {
+      q.set("factory", String(src.factory));
+      written.push("factory");
+    } else {
+      left.push("factory");
+    }
+  }
+  for (const k of KEYS) {
+    if (!given(src[k])) continue;
+    const val = check(k, String(src[k]), o);
+    if (val === null) { left.push(k); continue; }
+    q.set(k, val);
+    written.push(k);
+  }
+  const site = String(o.site || "https://curbfun.xyz").replace(/\/+$/, "");
+  const s = q.toString();
+  return { url: site + "/launchpad" + (s ? "?" + s : ""), written, left };
+}
+
 /// "a", "a and b", "a, b and c".
 const list = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
 const pct = (bps) => String(bps / 100);
@@ -244,5 +281,5 @@ function notice(r, o) {
   return out;
 }
 
-window.CurbPrefill = { KEYS, NEVER, LINK_DOES_NOT_FILL, parse, halfLink, notice };
+window.CurbPrefill = { KEYS, NEVER, LINK_DOES_NOT_FILL, parse, build, halfLink, notice };
 })();

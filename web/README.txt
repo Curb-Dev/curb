@@ -294,8 +294,9 @@ FOR AI AGENTS - web/prefill.js, web/llms.txt, web/agents/
   endpoint or lens, on a page reading config.js's own pair, is whole.
   Everything after the fill - the region gate, the wallet, the confirmations,
   every send check - is the hand-filled form's.
-  services/sharer/test/site-prefill.test.ts tests prefill.js on its own;
-  web/e2e/prefill.spec.js (P1-P14) the page.
+  services/sharer/test/site-prefill.test.ts tests prefill.js on its own (parse
+  and build, U1-U9); web/e2e/prefill.spec.js (P1-P16) the page, P16 the
+  form's "Copy launch link".
   llms.txt and agents/curb.md: what CURB is, the read endpoints, the link
   grammar, the rules and the risks; curb.md in the Wallet MCP plugin format
   (integration http-api, chains [], submission none). agents/deployment.json

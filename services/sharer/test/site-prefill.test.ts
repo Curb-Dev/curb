@@ -344,3 +344,37 @@ test('U8: halfLink gives today\'s answer in every case but one: in production, a
   assert.equal(P.halfLink({ production: true, restatesSaved: false, namesWhat: true, rpcNamed: false, lensNamed: false, factory: LISTED,
     siteFactories: [LISTED], hiddenFactories: [], readsSitePair: true }), true);
 });
+
+test('U9: build() writes a link that parse() reads back as exactly the choices it took, and leaves out what parse() would refuse', () => {
+  const r = rng(20261219);
+  const names = ['Moon Cat', "Na'vidia", 'Güzel Kedi', 'x'.repeat(32), 'x'.repeat(33), 'visit evil.com', ' Lead', '月', 'Dr. Who', ''];
+  const symbols = ['MCAT', 'A', 'ABCDEFGHIJ', 'ABCDEFGHIJK', 'M-CAT', '$MCAT', '', 'mc4t'];
+  const taxes = ['1', '2', '1.5', '5', '0.5', '6', '2.25', 'two', ''];
+  const earns = ['you', 'holders', 'me', ''];
+  const factories = [LISTED, LISTED.toUpperCase().replace('0X', '0x'), HIDDEN, OTHER, '0X' + 'ab'.repeat(20), ' ' + LISTED, ''];
+  const pick = <T,>(xs: T[]) => xs[Math.floor(r() * xs.length)];
+  for (let i = 0; i < 2000; i++) {
+    const v = { factory: pick(factories), name: pick(names), symbol: pick(symbols), tax: pick(taxes), earn: pick(earns) };
+    const b = P.build(v, PAGE);
+    const u = new URL(b.url);
+    assert.equal(u.origin + u.pathname, 'https://curbfun.xyz/launchpad', b.url);
+    const res = P.parse(u.searchParams, PAGE);
+    assert.equal(res.blocked, null, b.url);
+    assert.equal(res.refused.length, 0, b.url);
+    // EVERY VALUE BUILT IS READ BACK AS IT WAS GIVEN, and every one left out is one parse() refuses on its own.
+    for (const k of ['name', 'symbol', 'tax', 'earn'] as const) {
+      const alone = v[k] === '' ? undefined : one(k, v[k]);
+      assert.equal(res.values[k], alone, `${k}=${JSON.stringify(v[k])} in ${b.url}`);
+      assert.equal(b.left.includes(k), v[k] !== '' && alone === undefined, `${k} left for ${JSON.stringify(v[k])}`);
+    }
+    const ownFactory = v.factory !== '' && parse({ factory: v.factory }).blocked === null;
+    assert.equal(u.searchParams.get('factory'), ownFactory ? v.factory : null, b.url);
+    assert.equal(b.left.includes('factory'), v.factory !== '' && !ownFactory);
+    // NOTHING BUT THE FACTORY AND KEYS IS EVER WRITTEN.
+    for (const k of u.searchParams.keys()) assert.ok(['factory', 'name', 'symbol', 'tax', 'earn'].includes(k), `wrote ${k}`);
+  }
+  // A CHOICE THE FORM HOLDS THAT A LINK MAY NEVER SET IS NOT WRITTEN, even handed in.
+  const b = P.build({ name: 'Moon Cat', symbol: 'MCAT', creator: '0x' + '11'.repeat(20), devBuy: '1', description: 'x', website: 'https://evil.example' }, PAGE);
+  assert.equal(b.url, 'https://curbfun.xyz/launchpad?name=Moon+Cat&symbol=MCAT');
+  assert.equal(P.build({}, { ...PAGE, site: 'https://example.test/' }).url, 'https://example.test/launchpad');
+});

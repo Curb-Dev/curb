@@ -273,7 +273,8 @@ async function readInfo(token) {
   ]);
   const cut = (s, n) => (Meta && Meta.cut ? Meta.cut(s, n) : String(s).slice(0, n));
   let meta = null;
-  try { meta = Meta ? Meta.parseMeta(decodeString(uri)) : null; } catch { meta = null; }
+  // THE WHOLE DESCRIPTION HERE (token-meta.js parseMeta): up to the form's 300.
+  try { meta = Meta ? Meta.parseMeta(decodeString(uri), 300) : null; } catch { meta = null; }
   return { name: cut(decodeString(nm), 48), symbol: cut(decodeString(sy), 16), meta };
 }
 

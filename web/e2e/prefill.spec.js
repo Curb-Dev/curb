@@ -609,3 +609,62 @@ test("P15: a link's name that reads as a web address, spelled out, spaced or bra
     await close(p);
   }
 });
+
+// ================================================================== P16
+/// COPY LAUNCH LINK (app.js wireLaunchLink, prefill.js build): what the form
+/// holds - typed by hand here, on a stock pair - as a link that, opened, fills
+/// the same paired asset, name, symbol, tax and Holders, and nothing a link may
+/// never set: the creator wallet and the dev buy typed on the form are not in
+/// it. Beside it, the summary in dollars (the asset's own feed), the split on
+/// a $1,000 trade, and the line under the links while X and Telegram are empty.
+test("P16: Copy launch link copies a link that fills the form's own choices back, and never its wallet or dev buy; the summary shows dollars", async () => {
+  test.setTimeout(120_000);
+  const STOCKF = await factoryFor(NVDAC);
+  const p = await newPage();
+  await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openForm(p, { factory: STOCKF });
+  await factoryRead(p);
+  await expect(p.locator("#linksHint")).toBeVisible();
+  await p.fill("#nName", "Moon Cat");
+  await p.fill("#nSymbol", "MCAT");
+  await p.fill("#nTax", "2.5");
+  await p.fill("#nX", "https://x.com/mooncat");
+  await expect(p.locator("#linksHint"), "the line stays with an X link given").toBeHidden();
+  await p.fill("#nX", "");
+  await expect(p.locator("#linksHint")).toBeVisible();
+  await p.check("#nShare");
+  await p.evaluate(() => { document.getElementById("nCreator").value = "0x" + "12".repeat(20); });
+  await p.evaluate(() => { document.getElementById("nDevBuy").value = "1"; });
+  // THE SPLIT ON $1,000: 2.5% of it, the platform's share and the rest.
+  await expect(p.locator("#taxSplit")).toContainText(/On a \$1,000 trade: \$\d+\.\d\d to the platform, \$\d+\.\d\d to the holders\./);
+  // IN DOLLARS BY THE FEED: the start is phantomQuote, the raise the threshold.
+  await expect(p.locator("#sumStartUsdRow")).toBeVisible({ timeout: 30_000 });
+  await expect(p.locator("#sumGradUsd")).toHaveText(/^≈ \$[\d,]+$/);
+  await expect(p.locator("#sumGradUsdRow")).toHaveAttribute("title", /Chainlink/);
+
+  await expect(p.locator("#copyLaunchLink")).toBeVisible();
+  await p.click("#copyLaunchLink");
+  await expect(p.locator("#copyLaunchLink")).toHaveText("Link copied");
+  const copied = new URL(await p.evaluate(() => navigator.clipboard.readText()));
+  expect(copied.origin + copied.pathname).toBe("https://curbfun.xyz/launchpad");
+  expect([...copied.searchParams.keys()]).toEqual(["factory", "name", "symbol", "tax", "earn"]);
+  expect(copied.searchParams.get("factory").toLowerCase()).toBe(STOCKF);
+  expect(copied.search, "the link carries the creator wallet or the dev buy").not.toMatch(/12121212|devbuy|creator/i);
+  expect(await sendsAsked(p)).toBe(0);
+  await close(p);
+
+  // OPENED, IT FILLS THE SAME CHOICES.
+  const b = await newPage();
+  await b.goto("/launchpad" + copied.search);
+  await b.waitForFunction(() => !!window.CurbApp, null, { timeout: 8_000 });
+  await expect(b.locator("#nName")).toHaveValue("Moon Cat");
+  await expect(b.locator("#nSymbol")).toHaveValue("MCAT");
+  await expect(b.locator("#nTax")).toHaveValue("2.5");
+  await expect(b.locator("#nShare")).toBeChecked();
+  await factoryRead(b);
+  expect((await ctxOf(b)).factory).toBe(STOCKF);
+  await expect(b.locator("#nCreator")).toHaveValue("");
+  await expect(b.locator("#nDevBuy")).toHaveValue("");
+  expect(b.__errors || []).toEqual([]);
+  await close(b);
+});

@@ -4070,7 +4070,11 @@ function renderTaxSplit() {
   el.textContent =
     "platform " + fmtBps(platform) + " · " + who + " " + fmtBps(bps - platform) +
     "  — on 100 " + quoteSym + ": " + (Number(platform) / 100).toFixed(2) + " to the platform, " +
-    (Number(bps - platform) / 100).toFixed(2) + " to " + (shareWanted() ? "the holders" : "you" + paidIn) + ".";
+    (Number(bps - platform) / 100).toFixed(2) + " to " + (shareWanted() ? "the holders" : "you" + paidIn) + "." +
+    // THE SAME SPLIT IN DOLLARS, on a trade of $1,000: the tax is a share of
+    // each trade, so this needs no price.
+    " On a $1,000 trade: $" + (Number(platform) / 10).toFixed(2) + " to the platform, $" +
+    (Number(bps - platform) / 10).toFixed(2) + " to " + (shareWanted() ? "the holders" : "you") + ".";
 }
 
 /// THE "WHO EARNS YOUR TAX" CARD: the five statements while Holders is chosen,
@@ -4117,6 +4121,43 @@ function renderShare() {
       a.rel = "noreferrer noopener";
     }
     v.append(a, ".");
+  }
+}
+
+/// THE LAUNCH IN DOLLARS, on the summary: what it starts at and what its
+/// curve raises before it graduates. A curve starts from phantomQuote against
+/// the whole supply, so its starting market cap is phantomQuote itself; the
+/// raise is the threshold. Each in dollars by the paired asset's own Chainlink
+/// feed (prices.js usdPerQuote), with the feed's time on the row's tooltip;
+/// without a feed, or before it answers, the rows are hidden - never a guess.
+/// Asked once a minute at most per endpoint and asset; display only.
+const summaryUsd = { key: "", per: null, src: "", updatedAt: 0, at: 0, asking: null };
+function summaryUsdPer() {
+  if (!ctx || !ctx.quote || !window.CurbPrices) return null;
+  const key = (chainCfg.rpc || "") + "|" + String(ctx.quote).toLowerCase();
+  const fresh = summaryUsd.key === key && Date.now() - summaryUsd.at < 60 * 1000;
+  if (!fresh && !summaryUsd.asking) {
+    const dec = ctx.quoteDecimals;
+    summaryUsd.asking = window.CurbPrices.usdPerQuote({ call: (to, data) => call(to, data), quote: ctx.quote, decimals: dec })
+      .then((r) => Object.assign(summaryUsd, { key, per: r && r.per > 0 ? r.per : null, src: (r && r.src) || "",
+        updatedAt: (r && r.updatedAt) || 0, at: Date.now() }))
+      .catch(() => Object.assign(summaryUsd, { key, per: null, at: Date.now() }))
+      .finally(() => { summaryUsd.asking = null; renderSummaryUsd(); });
+  }
+  return summaryUsd.key === key ? summaryUsd.per : null;
+}
+function renderSummaryUsd() {
+  const rows = [["sumStartUsd", ctx && ctx.phantomQuote], ["sumGradUsd", ctx && ctx.threshold]];
+  if (!$(rows[0][0])) return;
+  const per = summaryUsdPer();
+  const when = summaryUsd.updatedAt ? new Date(summaryUsd.updatedAt * 1000).toISOString().slice(11, 16) + " UTC" : "";
+  for (const [id, raw] of rows) {
+    const row = $(id + "Row");
+    const usd = per && raw ? window.CurbPrices.toFloat(BigInt(raw), ctx.quoteDecimals) * per : NaN;
+    row.hidden = !(usd > 0 && isFinite(usd));
+    if (row.hidden) continue;
+    $(id).textContent = "≈ $" + Math.round(usd).toLocaleString("en-US");
+    row.title = "In dollars by " + summaryUsd.src + (when ? ", its price at " + when : "") + ".";
   }
 }
 
@@ -4174,6 +4215,7 @@ function renderLaunchSummary() {
   $("sumGrad").textContent = ctx && ctx.threshold
     ? fmt(ctx.threshold, ctx.quoteDecimals, 2) + " " + ctx.quoteSym
     : "—";
+  renderSummaryUsd();
   $("sumSupply").textContent = ctx && ctx.supply ? fmt(ctx.supply, 18, 0) : "—";
   // LOCKED FOREVER on every launch anyone can make here: the lock has no
   // unlock time and no withdrawal. A dash until a factory has been read, as
@@ -10089,6 +10131,57 @@ function applyPrefill(q) {
   note.hidden = !lines.length;
 }
 
+/// "COPY LAUNCH LINK": the form's choices as a link that fills them in for
+/// someone else (prefill.js build) - the paired asset, the name, the symbol,
+/// the tax and who earns it, each only where a link may carry it as typed.
+/// Never a wallet, a dev buy, the description, the links or the image: build()
+/// writes no key for them. Only on the production site, where a link fills
+/// anything (prefill.js parse), and only where the clipboard answers; the link
+/// is then shown to be copied by hand. Nothing is sent or stored.
+const LINK_LABEL = { factory: "the paired asset", name: "the name", symbol: "the symbol", tax: "the tax", earn: "who earns it" };
+function launchLinkNow() {
+  const listed = (SITE.factories || []).find((f) => same(f, chainCfg.factory)) || chainCfg.factory || "";
+  return window.CurbPrefill.build({
+    factory: listed,
+    name: ($("nName").value || "").trim(),
+    symbol: ($("nSymbol").value || "").trim(),
+    tax: ($("nTax").value || "").trim(),
+    earn: shareWanted() ? "holders" : "you",
+  }, {
+    siteFactories: SITE.factories || [], hiddenFactories: SITE.hiddenFactories || [],
+    nameMax: NAME_MAX, symbolMax: SYMBOL_MAX, taxMinBps: Number(TAX_MIN_BPS), taxMaxBps: Number(TAX_MAX_BPS),
+  });
+}
+function wireLaunchLink() {
+  const btn = $("copyLaunchLink"), note = $("copyLaunchNote");
+  if (!btn || !note || !PRODUCTION || TOKEN_VIEW || !window.CurbPrefill || !window.CurbPrefill.build) return;
+  btn.hidden = false;
+  note.hidden = false;
+  const said = note.textContent;
+  btn.onclick = async () => {
+    const r = launchLinkNow();
+    const left = r.left.length ? " Not in it, as typed it breaks a link's rule: " + r.left.map((k) => LINK_LABEL[k]).join(", ") + "." : "";
+    try {
+      await navigator.clipboard.writeText(r.url);
+      btn.textContent = "Link copied";
+      note.textContent = said + left;
+    } catch {
+      note.textContent = "Copy this link by hand: " + r.url + left;
+    }
+    setTimeout(() => { btn.textContent = "Copy launch link"; }, 2500);
+  };
+}
+
+/// NO X AND NO TELEGRAM: said under the links while both are empty. Only said:
+/// nothing is held or asked, a launch without them is the creator's call.
+function wireLinksHint() {
+  const hint = $("linksHint");
+  if (!hint || !$("nX") || !$("nTg")) return;
+  const show = () => { hint.hidden = !!(($("nX").value || "").trim() || ($("nTg").value || "").trim()); };
+  for (const id of ["nX", "nTg"]) $(id).addEventListener("input", show);
+  show();
+}
+
 /// Every dev-buy field back to "no dev buy": the amount, the share, the slider.
 function resetDevBuy() {
   devPctPending = null;
@@ -10226,6 +10319,8 @@ async function init() {
   // picker choice empties the cache; so does this.
   $("refresh").onclick = () => guard(() => { cache = {}; return refresh(); }, { resumeSpeaks: true });
   $("create").onclick = () => guard(createLaunch);
+  wireLaunchLink();
+  wireLinksHint();
   $("curveAct").onclick = () => guard(curveAction);
   $("complete").onclick = () => guard(completeGraduation);
   if ($("claimEscrow")) $("claimEscrow").onclick = () => guard(() => claimFees("escrow"));

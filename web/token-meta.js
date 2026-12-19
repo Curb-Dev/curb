@@ -63,13 +63,15 @@ const safeImage = (u) =>
 const displayUrl = (u) =>
   u.startsWith("ipfs://") ? "https://ipfs.io/ipfs/" + u.slice(7) : u;
 
-/// The token's metadata, parsed without trusting any of it.
+/// The token's metadata, parsed without trusting any of it. The description is
+/// cut to `descMax` characters: 140 for a card's row, the default; a launch's own
+/// page passes the create form's 300 (app.js DESC_MAX), so it shows it whole.
 ///
 /// PARSE FAILURES ARE NORMAL, NOT EXCEPTIONAL. Most tokenUri values in the
 /// wild will be empty, an IPFS hash nobody is going to fetch, or something no
 /// page here has seen. Every one of those is a launch that still gets drawn -
 /// with the letters it has today.
-function parseMeta(uri) {
+function parseMeta(uri, descMax = 140) {
   const empty = { image: "", website: "", twitter: "", telegram: "", description: "" };
   if (typeof uri !== "string" || !uri.startsWith("data:application/json;base64,")) return empty;
   try {
@@ -83,7 +85,7 @@ function parseMeta(uri) {
       website: safeUrl(m.website),
       twitter: safeUrl(m.twitter),
       telegram: safeUrl(m.telegram),
-      description: typeof m.description === "string" ? cut(m.description, 140) : "",
+      description: typeof m.description === "string" ? cut(m.description, descMax) : "",
     };
   } catch { return empty; }
 }

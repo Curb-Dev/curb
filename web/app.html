@@ -817,6 +817,8 @@
               <input id="nTg" placeholder="https://t.me/project" />
             </div>
           </div>
+          <p class="fhint" id="linksHint" style="margin:10px 0 0">No X or Telegram link: buyers will have nowhere to find
+            your community, and links can't be added after the launch.</p>
         </section>
 
         <!-- THE CREATOR TAX, OUT FROM UNDER "ADVANCED". It is the one number
@@ -967,10 +969,16 @@
           <div class="row"><span>of that, yours</span><span id="sumYours">—</span></div>
           <div class="row"><span>you claim it as</span><span id="sumPaidIn">—</span></div>
           <div class="row"><span>graduation</span><span id="sumGrad">—</span></div>
+          <div class="row" id="sumStartUsdRow" hidden><span>starting market cap</span><span id="sumStartUsd">—</span></div>
+          <div class="row" id="sumGradUsdRow" hidden><span>raised to graduate</span><span id="sumGradUsd">—</span></div>
           <div class="row"><span>liquidity</span><span id="sumLock">—</span></div>
           <div class="row"><span>supply</span><span id="sumSupply">—</span></div>
           <div class="row"><span>dev buy</span><span id="sumDevBuy">None</span></div>
           <button id="create" class="createBtn">Create the launch</button>
+          <button id="copyLaunchLink" class="ghost" type="button" style="width:100%;margin-top:8px" hidden>Copy launch link</button>
+          <p class="fhint" id="copyLaunchNote" style="margin:8px 0 0" hidden>The link fills in the paired asset, name,
+            symbol, tax and who earns it - never a wallet, a dev buy, a description, links or an image. Whoever opens it
+            still checks every field and signs from their own wallet.</p>
                     <p class="fhint" style="margin:12px 0 0">Permanent once created. <a href="/terms" target="_blank" rel="noopener">What it fixes</a> ·
             <a href="/docs" data-carry>Docs</a></p>
         </div>
