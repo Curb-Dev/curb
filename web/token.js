@@ -383,6 +383,24 @@ function drawHead(v) {
   // THE EXPLORER ONLY ON BASE ITSELF. A fork serves its own chain id, and its
   // launches exist nowhere an explorer could show.
   if (T.chainId === 8453) links.append(link("Basescan", "https://basescan.org/token/" + T.token));
+  // ITS PROMOTIONAL IMAGE (studio.js, promo.js), drawn here from what the
+  // chain says about it: the ticker, the paired asset, the tax, the sharing.
+  if (window.CurbStudio && window.CurbPromo) {
+    const promo = document.createElement("button");
+    promo.type = "button";
+    promo.id = "tvPromo";
+    promo.textContent = "Promo image";
+    promo.onclick = () => {
+      const v = view();
+      const ctx = S().ctx;
+      if (!v || !ctx) return;
+      const raw = info.meta && typeof info.meta.image === "string" ? info.meta.image : "";
+      window.CurbStudio.promoForToken({ token: T.token, ticker: info.symbol, name: info.name, paired: quoteSym(),
+        quote: ctx.quote, curve: v.curve, holders: sharingOn(), image: raw.startsWith("data:") ? raw : "",
+        onBase: T.chainId === 8453 });
+    };
+    links.append(promo);
+  }
   drawShare(info);
 }
 
@@ -1879,6 +1897,71 @@ async function timeTrades() {
 }
 
 // ---------------------------------------------------------------- the chart
+/// THE WINDOW'S PERFORMANCE, three ways, over exactly what the chart draws:
+///   b  the token's price in its paired asset, first point to last
+///   a  the paired asset's own dollar price over the same seconds, from its
+///      Chainlink feed: the round in force at the first point's time, and the
+///      latest round (prices.js feedChange)
+///   c  in dollars, (1 + a)(1 + b) - 1 - the other two compounded, so the three
+///      always agree.
+/// Without the asset's feed, or before it answers, a and c are "—" or "…",
+/// never 0. The feed is asked again at most once a minute per window.
+const perf = { key: "", at: 0, res: undefined, asking: null };
+function drawPerf(s, e) {
+  const box = $("tvPerf");
+  if (!box) return;
+  const ctx = S().ctx;
+  // NO PRICE AT ALL: nothing to say. A draw that cannot say it now (a window of
+  // no length, the asset not read yet) leaves the last one standing.
+  if (!s || !e) { box.hidden = true; return; }
+  if (!(s.p > 0) || !(e.p > 0) || !(e.t > s.t) || !ctx || !ctx.quote) return;
+  const b = e.p / s.p - 1;
+  const sym = quoteSym();
+  const key = [T.token, ctx.quote, Math.round(s.t)].join("|").toLowerCase();
+  const fresh = perf.key === key && Date.now() - perf.at < 60 * 1000;
+  if (!fresh && !perf.asking && Prices && Prices.feedChange) {
+    const seconds = Math.round(e.t - s.t), now = Math.round(e.t);
+    perf.asking = Prices.feedChange({ call, quote: ctx.quote, seconds, now })
+      .then((r) => Object.assign(perf, { key, res: r && !r.partial && isFinite(r.change) ? r : null, at: Date.now() }))
+      .catch(() => Object.assign(perf, { key, res: null, at: Date.now() }))
+      .finally(() => { perf.asking = null; drawChart(); });
+  }
+  const r = perf.key === key ? perf.res : undefined;
+  const a = r ? r.change : null;
+  const c = a === null ? null : (1 + a) * (1 + b) - 1;
+  const pct = (x) => (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(2) + "%";
+  const item = (k, value, label, title) => {
+    const span = document.createElement("span");
+    span.dataset.k = k;
+    const v = document.createElement("b");
+    v.textContent = value === null ? (r === undefined ? "…" : "—") : pct(value);
+    if (value !== null) v.className = value > 0 ? "up" : value < 0 ? "down" : "";
+    span.append(v, document.createTextNode(" " + label));
+    if (title) span.title = title;
+    return span;
+  };
+  const when = T.range ? { 3600: "1H", 21600: "6H", 86400: "1D" }[T.range] || "" : "Since its first trade";
+  const lead = document.createElement("span");
+  lead.className = "tvPerfWhen";
+  lead.textContent = when;
+  box.replaceChildren(lead,
+    item("usd", c, "in dollars", a === null ? "Needs " + sym + "'s own dollar price over the same window." :
+      "Its price in " + sym + ", compounded with " + sym + "'s own move in dollars."),
+    item("pair", b, "in " + sym, "Its price in " + sym + ", at the chart's first point and its last."),
+    item("asset", a, sym + " itself", r ? sym + " / USD by Chainlink, round " + r.start.id + " to round " + r.now.id + "." :
+      r === null ? "No dollar price of " + sym + " for this whole window." : ""));
+  box.dataset.b = String(b);
+  box.dataset.a = a === null ? "" : String(a);
+  box.dataset.c = c === null ? "" : String(c);
+  box.dataset.start = String(s.t);
+  box.dataset.end = String(e.t);
+  box.dataset.pStart = String(s.p);
+  box.dataset.pEnd = String(e.p);
+  box.dataset.fromRound = r ? String(r.start.id) : "";
+  box.dataset.toRound = r ? String(r.now.id) : "";
+  box.hidden = false;
+}
+
 function drawChart() {
   const box = $("tvChart");
   const h = T.hist;
@@ -1894,15 +1977,16 @@ function drawChart() {
   if (!per && usdWaiting()) return;
   const val = (price, supply) => price * supply * (per || 1);
   const pts = h.trades.filter((t) => h.times.has(t.block) && isFinite(t.price) && t.price > 0)
-    .map((t) => ({ t: h.times.get(t.block), y: val(t.price, t.pool ? supplyNow : supplyNow + burned) }));
+    .map((t) => ({ t: h.times.get(t.block), y: val(t.price, t.pool ? supplyNow : supplyNow + burned), p: t.price }));
   // NOW, BY THE CHAIN'S CLOCK, at the price on chain now: the line reaches the
   // right edge instead of stopping at the last trade.
   const lastT = pts.length ? pts[pts.length - 1].t : 0;
   const now = chainNow() === null ? lastT : chainNow();
-  if (isFinite(T.spot) && T.spot > 0) pts.push({ t: Math.max(now, lastT), y: val(T.spot, supplyNow) });
+  if (isFinite(T.spot) && T.spot > 0) pts.push({ t: Math.max(now, lastT), y: val(T.spot, supplyNow), p: T.spot });
   const fmtY = (y) => (per ? usd(y) : human(y) + " " + quoteSym());
   box.replaceChildren();
   if (!pts.length) {
+    drawPerf(null, null);
     const p = document.createElement("p");
     p.className = "tvEmpty";
     p.textContent = "No price yet.";
@@ -1915,8 +1999,9 @@ function drawChart() {
   const start = T.range ? now - T.range : Math.min(h.bornTs || pts[0].t, pts[0].t);
   const before = pts.filter((p) => p.t < start);
   const shown = pts.filter((p) => p.t >= start);
-  if (before.length) shown.unshift({ t: start, y: before[before.length - 1].y });
-  if (shown.length === 1) shown.unshift({ t: Math.min(start, shown[0].t - 60), y: shown[0].y });
+  if (before.length) shown.unshift({ t: start, y: before[before.length - 1].y, p: before[before.length - 1].p });
+  if (shown.length === 1) shown.unshift({ t: Math.min(start, shown[0].t - 60), y: shown[0].y, p: shown[0].p });
+  drawPerf(shown[0], shown[shown.length - 1]);
   const W = Math.max(320, box.clientWidth || 640), H = Math.max(200, box.clientHeight || 300);
   const padL = 12, padR = 76, padT = 16, padB = 28;
   const t0 = shown[0].t, t1 = Math.max(shown[shown.length - 1].t, t0 + 1);

@@ -148,7 +148,7 @@
   /* BELOW THE STICKY BAR, whatever height it has at this width. */
   .launchAside { position: sticky; top: calc(var(--cb-bar-h, 72px) + 16px); }
   @media (max-width: 860px) {
-    .launchGrid { grid-template-columns: 1fr; }
+    .launchGrid { grid-template-columns: minmax(0, 1fr); }
     .launchAside { position: static; }
   }
   /* A SECTION IS A LABEL, A FIELD AND ONE LINE. The paragraphs that used to
@@ -316,6 +316,74 @@
     .seg { display: flex; width: 100%; flex-wrap: nowrap; }
     .seg .segBtn { flex: 1 1 0; padding: 7px 4px; }
   }
+  /* ---- THE LAUNCH STUDIO (studio.js): the logo maker, the comparison, the
+     estimate, the sample trades, the preview and the promotional image. */
+  .logoGen { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 14px 0 0; }
+  .logoGen[hidden] { display: none; }
+  .logoGen .fhint { margin: 0; }
+  .logoSwatches { display: flex; flex-wrap: wrap; gap: 6px; }
+  .logoSwatches button { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid transparent;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); cursor: pointer; }
+  .logoSwatches button:hover { transform: scale(1.08); }
+  .logoSwatches button[aria-pressed="true"] { border-color: var(--ink); }
+  .studioTag { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #e9d9a8;
+    background: #17140b; border: 1px solid #3a3320; border-radius: 999px; padding: 3px 9px; }
+  .studioTable { margin: 12px 0 0; border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; background: var(--panel); }
+  .studioTable[hidden] { display: none; }
+  .studioTable table, .cmpTable { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .studioTable th, .studioTable td, .cmpTable th, .cmpTable td { padding: 8px 10px; text-align: right; white-space: nowrap; }
+  .studioTable th:first-child, .studioTable td:first-child, .cmpTable th:first-child, .cmpTable td:first-child { text-align: left; }
+  .studioTable thead th, .cmpTable thead th { font-size: 11px; font-weight: 650; color: var(--dim); border-bottom: 1px solid var(--line); background: var(--panel2); }
+  .studioTable tbody tr + tr td, .cmpTable tbody tr + tr td { border-top: 1px solid var(--line); }
+  .studioTable td small { display: block; font-size: 11px; color: var(--dimmer); font-weight: 500; }
+  .studioTable .bad { color: var(--bad); }
+  .studioScroll { overflow-x: auto; margin: 12px 0 0; border: 1px solid var(--line); border-radius: 10px; }
+  .studioCompare[hidden] { display: none; }
+  .cmpTable tbody tr { cursor: pointer; }
+  .cmpTable tbody tr:hover td { background: var(--panel2); }
+  .cmpTable tbody tr[aria-selected="true"] td { background: rgba(0, 82, 255, 0.14); }
+  .cmpTable tbody tr:focus-visible { outline: 2px solid var(--paint-hi); outline-offset: -2px; }
+  .cmpAsset { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; }
+  .cmpAsset img, .cmpAsset i { width: 20px; height: 20px; border-radius: 50%; flex: none; }
+  .cmpAsset i { display: inline-grid; place-items: center; font-style: normal; font-size: 9px; font-weight: 800; color: #fff; }
+  .cmpKind { color: var(--dim); }
+  .studioActs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0 0; }
+  .studioActs button { width: 100%; padding: 10px 8px; }
+  .studioActs button[hidden] { display: none; }
+  .studioActs:has(#copyLaunchLink[hidden]) { grid-template-columns: 1fr; }
+  .studioActs + .createBtn { margin-top: 8px; }
+  .pvDialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line);
+    border-radius: 18px; background: var(--bg); color: var(--ink); }
+  .pvDialog::backdrop { background: rgba(3, 5, 9, .72); backdrop-filter: blur(3px); }
+  .pvTop { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .pvTop b { display: block; font-size: 15px; }
+  .pvTop span { font-size: 12px; color: var(--dim); }
+  .pvClose { padding: 6px 11px; border-radius: 9px; }
+  #pvBody { padding: 16px 18px 0; }
+  #pvBody[hidden] { display: none; }
+  .pvPromo { padding: 16px 18px 18px; }
+  .pvCanvas canvas { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); margin: 8px 0 0; }
+  .pvActs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+  .pvActs button, .pvLink { display: inline-flex; align-items: center; padding: 9px 14px; border-radius: 10px; font-size: 13px; font-weight: 650; }
+  .pvLink { border: 1px solid var(--line); color: var(--ink); text-decoration: none; background: var(--panel); }
+  .pvLink:hover { border-color: var(--dim); }
+  .pvTag { display: inline-block; margin: 0 0 12px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: #e9d9a8; background: #17140b; border: 1px solid #3a3320; border-radius: 999px; padding: 3px 9px; }
+  .pvShare { margin: 10px 0 0; font-size: 12.5px; color: var(--good); }
+  @media (max-width: 620px) {
+    .studioTable th, .studioTable td { padding: 7px 8px; }
+    /* A ROW OF EACH STUDIO TABLE IS A CARD OF LABELLED FIGURES at phone width. */
+    .studioTable table, .studioTable tbody, .studioTable tr, .studioTable td { display: block; width: 100%; }
+    .studioTable thead { display: none; }
+    .studioTable tbody tr { padding: 8px 12px; }
+    .studioTable tbody tr + tr { border-top: 1px solid var(--line); }
+    .studioTable tbody tr + tr td { border-top: 0; }
+    .studioTable td { padding: 3px 0; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+    .studioTable td::before { content: attr(data-label); float: left; margin-right: 12px; color: var(--dim); font-weight: 500; }
+    .studioTable td:first-child { text-align: right; font-weight: 700; }
+    .studioTable td small { display: block; }
+  }
   /* THE BAR'S BUTTON JUMPS HERE. Without this the panel lands hard against
      the top edge of the window. */
   #create-launch { scroll-margin-top: calc(var(--cb-bar-h, 72px) + 18px); }
@@ -479,6 +547,11 @@
   .tvBigRow { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 16px 0 10px; flex-wrap: wrap; }
   .tvBig b { display: block; font-size: 30px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .tvBig span { font-size: 12px; color: var(--dim); }
+  .tvPerf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 2px 0 10px; font-size: 12.5px; color: var(--dim); }
+  .tvPerf b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .tvPerf b.up { color: var(--good); }
+  .tvPerf b.down { color: var(--bad); }
+  .tvPerfWhen { font-weight: 650; color: var(--ink); }
   .tvRanges { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; }
   .tvRanges button { padding: 5px 11px; border-radius: 999px; border: 0; background: transparent; color: var(--dim); font: inherit;
     font-size: 11.5px; font-weight: 700; cursor: pointer; }
@@ -650,6 +723,10 @@
             <button type="button" data-r="86400">1D</button><button type="button" data-r="0" class="on">ALL</button>
           </div>
         </div>
+        <!-- THE WINDOW'S CHANGE, three ways (token.js drawPerf): in dollars, in the
+             paired asset, and the asset's own move - the first is the other two
+             compounded. -->
+        <p class="tvPerf" id="tvPerf" hidden></p>
         <div class="tvChart" id="tvChart"><p class="tvEmpty">Reading this launch's trades…</p></div>
         <div class="tvProgress" id="tvProgressWrap" hidden>
           <div class="tvBar"><i id="tvBar"></i></div><span id="tvProgressText"></span>
@@ -800,6 +877,13 @@
               <span class="filePickSub" id="nImageNote"></span>
             </span>
           </label>
+          <!-- NO IMAGE? ONE FROM THE SYMBOL (promo.js logo, studio.js): drawn in the
+               browser and put through the same field and the same checks as a
+               chosen file. Nothing is uploaded anywhere. -->
+          <div class="logoGen" id="logoGen" hidden>
+            <span class="fhint">No image? Make one from your symbol:</span>
+            <div class="logoSwatches" id="logoSwatches" role="group" aria-label="Make a logo in this colour"></div>
+          </div>
         </section>
 
         <section class="fset fcard">
@@ -891,6 +975,39 @@
           <p class="fhint warn" id="shareUnavailable" hidden></p>
         </section>
 
+        <!-- WHAT THE TAX COULD EARN, ON A VOLUME THE CREATOR TYPES (studio.js
+             renderRevenue). No volume is filled in: a number here would read as
+             a forecast. The split is the one the tax card prints. -->
+        <section class="fset fcard" id="studioRevenue">
+          <div class="fcardTop">
+            <div class="flabel">What the tax could earn</div>
+            <span class="studioTag">Hypothetical</span>
+          </div>
+          <p class="fhint fhintTop">Type a daily trading volume to picture. It is your guess, not a forecast: nothing here
+            predicts what a launch will trade.</p>
+          <div class="numField">
+            <span class="numUnit">$</span>
+            <input id="simVolume" placeholder="Daily volume, e.g. 25000" inputmode="decimal" autocomplete="off"
+                   spellcheck="false" aria-label="Hypothetical daily trading volume, in dollars" />
+            <span class="numUnit">a day</span>
+          </div>
+          <div class="studioTable" id="simOut" hidden></div>
+          <p class="fhint" id="simNote"></p>
+        </section>
+
+        <!-- WHAT A FIRST TRADE COSTS (studio.js renderTrades): a buy of $100,
+             $1,000 and $10,000 on this launch's new curve, and selling it straight
+             back - priced with the curve's own arithmetic, the dev buy's. -->
+        <section class="fset fcard" id="studioTrades">
+          <div class="fcardTop">
+            <div class="flabel">What a first trade costs</div>
+          </div>
+          <p class="fhint fhintTop" id="tradesLede">A buy on this launch's new curve, before anyone else trades, at this
+            asset and tax - and selling it straight back.</p>
+          <div class="studioTable" id="tradesOut"></div>
+          <p class="fhint" id="tradesNote"></p>
+        </section>
+
         <!-- THE FIRST BUY, IN EITHER UNIT. A creator thinks in "how much of the
              supply", the contract in "how much of the quote asset". The page
              converts between them with the curve's own arithmetic - a new
@@ -927,7 +1044,16 @@
         </section>
 
         <section class="fset fcard">
-          <div class="flabel">Paired asset</div>
+          <div class="fcardTop">
+            <div class="flabel">Paired asset</div>
+            <!-- THE SAME CHOICE AS A TABLE (studio.js renderCompare): each asset's
+                 starting market cap, what its curve raises before it graduates,
+                 and how many launches it has. A row picks the asset. -->
+            <div class="seg segSm" id="quoteView" role="group" aria-label="Show the assets as" hidden>
+              <button type="button" class="segBtn" data-view="cards" aria-pressed="true">Cards</button>
+              <button type="button" class="segBtn" data-view="compare" aria-pressed="false">Compare</button>
+            </div>
+          </div>
           <!-- FILLED FROM THE REGISTRY, not from a list in this file: it reads
                launcherCount()/launcherAt() and asks each factory which asset it
                prices against, then groups them. An asset that was never
@@ -935,6 +1061,10 @@
           <select id="quotePick" class="pickHidden"><option value="">— read from the lens —</option></select>
           <div class="quoteTabs" id="quoteTabs"></div>
           <div class="quoteGrid" id="quoteGrid"></div>
+          <div class="studioCompare" id="quoteCompare" hidden>
+            <div class="studioScroll"><table class="cmpTable" id="cmpTable"></table></div>
+            <p class="fhint" id="cmpNote"></p>
+          </div>
           <p class="fhint" id="quoteLiquidity" hidden></p>
           </section>
 
@@ -974,8 +1104,15 @@
           <div class="row"><span>liquidity</span><span id="sumLock">—</span></div>
           <div class="row"><span>supply</span><span id="sumSupply">—</span></div>
           <div class="row"><span>dev buy</span><span id="sumDevBuy">None</span></div>
-          <button id="create" class="createBtn">Create the launch</button>
-          <button id="copyLaunchLink" class="ghost" type="button" style="width:100%;margin-top:8px" hidden>Copy launch link</button>
+          <!-- PREVIEW · SHARE DRAFT · LAUNCH ON BASE. Preview opens the token's page
+               as it will look, and its promotional image (studio.js); Share draft
+               copies the private launch link (app.js wireLaunchLink) - there is no
+               public list of drafts, so a name cannot be taken from one. -->
+          <div class="studioActs">
+            <button id="previewBtn" class="ghost" type="button">Preview</button>
+            <button id="copyLaunchLink" class="ghost" type="button" hidden>Share draft</button>
+          </div>
+          <button id="create" class="createBtn">Launch on Base</button>
           <p class="fhint" id="copyLaunchNote" style="margin:8px 0 0" hidden>The link fills in the paired asset, name,
             symbol, tax and who earns it - never a wallet, a dev buy, a description, links or an image. Whoever opens it
             still checks every field and signs from their own wallet.</p>
@@ -985,6 +1122,34 @@
       </aside>
     </div>
   </div>
+
+  <!-- THE PREVIEW AND THE PROMOTIONAL IMAGE (studio.js), a dialog outside the
+       form's panel so a token's page, which hides the panel, can open it too
+       for its own image. Everything in it is drawn here; nothing is sent. -->
+  <dialog class="pvDialog" id="pvDialog" aria-labelledby="pvTitle">
+    <div class="pvTop">
+      <div>
+        <b id="pvTitle">Preview</b>
+        <span id="pvSub">Not launched yet: this is how its page will open.</span>
+      </div>
+      <button type="button" class="ghost pvClose" id="pvClose" aria-label="Close">✕</button>
+    </div>
+    <div id="pvBody"></div>
+    <div class="pvPromo">
+      <div class="fcardTop">
+        <div class="flabel">Promo image</div>
+        <span class="fhint" style="margin:0">1200 × 675, for X and Telegram</span>
+      </div>
+      <div class="pvCanvas" id="pvCanvas"></div>
+      <div class="pvActs">
+        <button type="button" id="pvDownload">Download PNG</button>
+        <a class="pvLink" id="pvX" target="_blank" rel="noreferrer noopener">Post on X</a>
+        <a class="pvLink" id="pvTg" target="_blank" rel="noreferrer noopener">Share on Telegram</a>
+      </div>
+      <p class="fhint" id="pvNote">Drawn in your browser and saved only if you download it. Attach it to your post
+        yourself.</p>
+    </div>
+  </dialog>
 
   <div class="panel" id="launchPanel" hidden>
     <h2>2 · This launch</h2>
@@ -1080,6 +1245,8 @@
 <script src="/prices.js"></script>
 <script src="/prefill.js"></script>
 <script src="/app.js"></script>
+<script src="/promo.js"></script>
+<script src="/studio.js"></script>
 <script src="/token.js"></script>
 <script src="/sharing.js"></script>
 <script src="/sharing-token.js"></script>

@@ -19,6 +19,7 @@ Rules for agents. Never build, sign or send a transaction for CURB. Never ask fo
 
 - [Docs](https://curbfun.xyz/docs.md): how launches, fees and holder sharing work, the contracts, the risks
 - [Terms](https://curbfun.xyz/terms)
+- [Markets](https://curbfun.xyz/markets): every asset a launch can be paired with - its Chainlink price, its 24-hour change, its launches, volume and liquidity; one asset at /markets/{symbol}, e.g. /markets/nvdac, with a 7- or 30-day chart from the feed's own rounds
 
 ## Optional
 

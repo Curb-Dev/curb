@@ -3575,6 +3575,7 @@ function renderQuoteCards(groups) {
     const card = document.createElement("button");
     card.type = "button";
     card.className = "qcard";
+    card.dataset.factory = c.factory;
     card.setAttribute("aria-pressed", String(same(c.factory, chainCfg.factory)));
     card.title = c.quote;
 
@@ -4254,6 +4255,9 @@ function renderLaunchSummary() {
     b.setAttribute("aria-pressed", String(bps !== null && BigInt(b.dataset.tax) * 100n === bps));
   }
   renderDevBuy();
+  // THE LAUNCH STUDIO (studio.js) DRAWS FROM THE SAME FORM, so it is told
+  // whenever the summary is: a field, the asset, the share or the image changed.
+  if (window.CurbStudio && !TOKEN_VIEW) window.CurbStudio.render();
 }
 
 async function refresh(quiet) {
@@ -10168,7 +10172,7 @@ function wireLaunchLink() {
     } catch {
       note.textContent = "Copy this link by hand: " + r.url + left;
     }
-    setTimeout(() => { btn.textContent = "Copy launch link"; }, 2500);
+    setTimeout(() => { btn.textContent = "Share draft"; }, 2500);
   };
 }
 
@@ -10257,6 +10261,9 @@ async function init() {
   $("quotePick").addEventListener("change", () => {
     const v = $("quotePick").value;
     if (!v) return;
+    // THE CARDS FOLLOW THE SELECT, whoever changed it: a card, the keyboard, or
+    // a row of the Launch Studio's comparison (studio.js).
+    for (const q of document.querySelectorAll("#quoteGrid .qcard")) q.setAttribute("aria-pressed", String(same(q.dataset.factory, v)));
     $("factory").value = v;
     chainCfg.factory = v;
     factoryChosen = true;
@@ -10595,6 +10602,10 @@ window.CurbApp = {
   // The dev buy's pricing and the number filter, so a test can hold the
   // screen's figure against the chain's rather than against the screen.
   devBuyQuote, devBuyForShare, numericOnly, setDevMode, sliderAmount, parseTax,
+  // THE LAUNCH STUDIO (studio.js) READS THE FORM THROUGH THESE: the private link
+  // as Share draft builds it, who earns the tax, the platform's share as read,
+  // and the image the token will carry. It sends nothing.
+  launchLinkNow, shareWanted, platformShareBps, get image() { return tokenImage; },
   // The percentage every share on the page is printed with.
   fmtBps,
   // graduatorKey is exposed for the same reason the rest of this is: so a test
