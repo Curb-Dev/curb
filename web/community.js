@@ -381,7 +381,9 @@
     function notes() {
       const d = S.data;
       const out = [];
-      if (!d.complete) out.push(el("p", { class: "cmFine", text: "Posts before block " + d.reached.toLocaleString("en-US") + " are not read on this page yet." }));
+      // THE SCAN GOES FORWARD from the index's last block (sharing.js getLogs), so
+      // what a cut-short read leaves out is what came AFTER the block it reached.
+      if (!d.complete) out.push(el("p", { class: "cmFine", text: "Posts after block " + d.reached.toLocaleString("en-US") + " are not read on this page yet." }));
       else if (!d.indexed) out.push(el("p", { class: "cmFine", text: "Read from the chain since block " + d.from.toLocaleString("en-US") + "." }));
       return out;
     }
