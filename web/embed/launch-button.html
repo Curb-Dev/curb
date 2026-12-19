@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- A "LAUNCH YOUR COMMUNITY TOKEN" BUTTON FOR ANOTHER SITE'S PAGE (/embed/launch-button):
+     one link that opens Curb's create form in a new tab, filled with what the
+     embed's query carries where a launch link may (curb-sdk.js launchLink:
+     the paired asset, name, symbol, tax and who earns it - never a wallet or
+     a dev buy). The person checks every field and signs on Curb itself. No
+     wallet code, no read of the chain. Framable by any site under its own
+     policy (vercel.json "/embed/(.*)"), which script/b20/check-publish-set.sh
+     holds to these files. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Launch your community token · Powered by Curb</title>
+<link rel="stylesheet" href="/embed/embed.css" />
+</head>
+<body class="ebButtonPage">
+<a class="ebButton" id="ebLaunch" href="/launchpad" target="_blank" rel="noopener noreferrer"><img src="/curb-mark.svg" alt="" /><span class="ebButtonText"><b>Launch your community token</b><small>Powered by Curb</small></span></a>
+<script src="/curb-sdk.js"></script>
+<script src="/embed/launch-button.js"></script>
+</body>
+</html>

@@ -460,7 +460,8 @@ const POLICY = (() => {
 
 test("the two hosts send the same headers, and the policy names every inline script a published page carries", async () => {
   const vercel = JSON.parse(fs.readFileSync(path.join(WEB, "vercel.json"), "utf8"));
-  const all = vercel.headers.find((h) => h.source === "/(.*)");
+  // EVERY PATH BUT THE EMBEDS', which have their own (embed.spec.js).
+  const all = vercel.headers.find((h) => h.source === "/((?!embed/).*)");
   const v = Object.fromEntries(all.headers.map((h) => [h.key.toLowerCase(), h.value]));
   expect(v).toEqual(POLICY);
   expect(POLICY["content-security-policy"]).toContain("frame-ancestors 'none'");

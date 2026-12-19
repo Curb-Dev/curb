@@ -22,6 +22,11 @@
 #   frame-ancestors 'none' (and X-Frame-Options for older browsers): a page that
 #                sends wallet transactions is never drawn inside another site.
 # Referrer-Policy keeps a page's query (?rpc=, ?lens=) out of what other sites see.
+#
+# THE EMBEDS (/embed/card, /embed/launch-button) are framable on Vercel alone, by
+# vercel.json's "/embed/(.*)" rule. Here they get the site's headers like every
+# page - another site's frame is refused - rather than a second policy that
+# these hosts would add to this one instead of putting in its place.
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-VXe6jHq2UwLFc787/QXj62k0l0UZuJWkqqiyy1VIuMA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https: wss://relay.walletconnect.org; frame-src https://verify.walletconnect.org; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
   X-Frame-Options: DENY

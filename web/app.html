@@ -276,6 +276,21 @@
   .launchLede { font-size: 13.5px; line-height: 1.6; color: var(--dim); margin: 0; max-width: 72ch; }
   .fcard { background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
     padding: 20px 22px; margin: 0 0 16px; }
+  /* DESCRIBE YOUR LAUNCH: the sentence and its button side by side, stacked on a phone. */
+  .describeRow { display: flex; gap: 10px; align-items: stretch; }
+  .describeRow textarea { flex: 1; min-width: 0; min-height: 46px; resize: vertical; line-height: 1.45; }
+  .describeRow button { flex: none; align-self: flex-start; min-height: 46px; }
+  .describeTag { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+  .describeNote { white-space: pre-line; }
+  .describeNote.ok { color: var(--good); }
+  .askAi { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .askAi summary { cursor: pointer; font-size: 13px; font-weight: 650; color: var(--ink); list-style-position: inside; }
+  .askAi textarea { margin-top: 8px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+  .askAiFoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: 12.5px; }
+  @media (max-width: 560px) {
+    .describeRow { flex-direction: column; }
+    .describeRow button { align-self: stretch; }
+  }
   .fcardTop { display: flex; align-items: center; justify-content: space-between; gap: 12px;
     flex-wrap: wrap; margin: 0 0 6px; }
   .fcardTop .flabel { margin: 0; }
@@ -893,6 +908,33 @@
              nothing to say. -->
         <p class="note warn policyNote" id="prefillNote" role="status" style="white-space:pre-line" hidden></p>
 
+        <!-- DESCRIBE YOUR LAUNCH (describe.js, app.js applyDescribe; decision
+             K4): a sentence read by fixed rules, on this page, into the fields a
+             launch link may fill - never the creator wallet or a dev buy. And a
+             prompt to take to an AI of the person's choosing, which answers
+             with such a link. Nothing here is sent anywhere. -->
+        <section class="fset fcard describeCard" id="describeCard" hidden>
+          <div class="fcardTop">
+            <label class="flabel" for="describeText">Describe your launch</label>
+            <span class="describeTag">Optional</span>
+          </div>
+          <div class="describeRow">
+            <textarea id="describeText" rows="2" maxlength="500" spellcheck="false" autocomplete="off"
+              placeholder="e.g. NEURON, paired with VIRTUAL, 2% tax, holder sharing"></textarea>
+            <button type="button" id="describeFill">Fill the form</button>
+          </div>
+          <p class="fhint describeNote" id="describeNote" role="status" aria-live="polite">Name, symbol, paired asset, tax and who earns it - read here, on this page. You check every field and sign.</p>
+          <details class="askAi" id="askAi">
+            <summary>Ask your AI</summary>
+            <p class="fhint">Paste this into the assistant you use. It reads Curb's guide for agents and answers with a link that fills this form - you still check every field and sign yourself.</p>
+            <textarea id="askAiPrompt" rows="8" readonly spellcheck="false"></textarea>
+            <div class="askAiFoot">
+              <button type="button" class="ghost" id="askAiCopy">Copy prompt</button>
+              <a href="/agents/curb.md" target="_blank" rel="noopener">The guide it reads (curb.md)</a>
+            </div>
+          </details>
+        </section>
+
         <section class="fset fcard">
           <div class="grid g2">
             <div>
@@ -1306,6 +1348,7 @@
 <script src="/token-meta.js"></script>
 <script src="/prices.js"></script>
 <script src="/prefill.js"></script>
+<script src="/describe.js"></script>
 <script src="/app.js"></script>
 <script src="/promo.js"></script>
 <script src="/studio.js"></script>

@@ -22,7 +22,10 @@ or gives it to the launch's holders, for good.
    tax and who earns it - **You**, or **Holders** under **Who earns your tax** if your creator share should go to
    your holders - add a dev buy if you want one, and pick a paired asset (ETH unless you choose another). A link
    can open the form already filled in, and the form says so: a link fills only the name, the symbol, the tax, who
-   earns it and the paired asset, never the creator wallet, a dev buy or slippage. Check every field. Press **Create the launch** and confirm. Launching costs gas only, plus the dev buy if you chose one. When it is
+   earns it and the paired asset, never the creator wallet, a dev buy or slippage. Or describe the launch in a
+   sentence under **Describe your launch** - "NEURON, paired with VIRTUAL, 2% tax, holder sharing" - and the form fills
+   those same fields as if you had typed them. It reads your words by fixed rules, on the page: nothing is sent
+   anywhere, and it never fills the creator wallet or a dev buy, whatever the sentence says. Check every field. Press **Create the launch** and confirm. Launching costs gas only, plus the dev buy if you chose one. When it is
    mined, the site takes you to your launch's page, with its swap box ready for a first trade.
 3. **Trade.** Find a launch on [Launches](/) or with the search in the top bar, and buy or sell on its
    page. Each card on Launches shows the token, its paired asset, its market cap in dollars, how close it is to
@@ -913,3 +916,80 @@ send transactions. Start with [llms.txt](https://curbfun.xyz/llms.txt) and the
 [deployment.json](https://curbfun.xyz/agents/deployment.json) (contracts, paired assets, graduation thresholds)
 and [launches.json](https://curbfun.xyz/sharing/8453/launches.json) (every launch, written when something
 changed and at least every 6 hours).
+
+**Ask your AI.** Under **Describe your launch** on the form, **Ask your AI** gives a prompt to paste into the assistant
+you use. It sends the assistant to the agent guide and asks it for a launch link, and tells it never to ask for a seed
+phrase, a key or a wallet address and never to suggest a dev buy. The link it gives fills only what any link may; you
+check every field and sign yourself.
+
+---
+
+## SDK and embeds
+
+Other sites can show a launch, offer a launch button, or read CURB's launches with a small script. All three are
+read only: none of them can ask a wallet for anything or send a transaction.
+
+### Embeds
+
+A launch's card - its symbol, name, where its curve stands and its paired asset - as one link to its page on CURB:
+
+```html
+<iframe src="https://curbfun.xyz/embed/card?token=0x…" title="A launch on Curb" width="360" height="200"
+        style="border:0;max-width:100%" loading="lazy"></iframe>
+```
+
+A **Launch your community token** button, "Powered by Curb". It opens the create form in a new tab, filled with
+what its address carries, by the same rules as any launch link: the paired asset, name, symbol, tax and who earns
+it, never a wallet or a dev buy.
+
+```html
+<iframe src="https://curbfun.xyz/embed/launch-button?factory=0x…&name=Moon%20Cat&symbol=MCAT&tax=2&earn=holders"
+        title="Launch your community token" width="280" height="60" style="border:0" loading="lazy"></iframe>
+```
+
+Add `&theme=light` or `&theme=dark` to either; without it they follow the visitor's setting. The card shows the
+launch's status, its price and market cap in its paired asset, and its progress to graduation, read through CURB's
+own endpoint whatever its address says. These two are the only pages of the site another site may frame. They have
+their own policy - this site's script files only, no forms - and load no wallet code.
+
+### SDK
+
+`curb-sdk.js` is one file with no dependencies, for a web page or Node 18 and later. It reads launches through any
+Base endpoint you give it and builds links to CURB. It asks the endpoint for `eth_chainId`, `eth_blockNumber` and
+`eth_call` only, and has no code that signs or sends. SDK version 1.0.0:
+
+```html
+<script src="https://curbfun.xyz/curb-sdk.js"
+        integrity="sha256-a60855ioa7RzHbmAL26nfR8Mxps7q1X78txhk0WNSfY=" crossorigin="anonymous"></script>
+```
+
+The `integrity` value is the file's SHA-256, so a browser refuses any other file at that address. When a new
+version is published, this page gives its new hash.
+
+```js
+const curb = CurbSDK.connect({ rpc: "https://your-base-endpoint" });
+const { total, launches } = await curb.launches({ start: 0, count: 20 }); // oldest first, up to 50 a page
+const one = await curb.launch("0x…");      // its record, name, symbol and page address; null if none
+const asset = await curb.tokenInfo(one.quoteToken);
+const m = await curb.market(one.token);   // price and market cap, in the paired asset
+const link = curb.launchLink({ factory: "0x…", name: "Moon Cat", symbol: "MCAT", tax: "2", earn: "you" });
+```
+
+| Call | Gives |
+|---|---|
+| `launchCount()` | how many launches the registry holds |
+| `launches({ start, count })` | `{ total, launches }`, each launch's record as the lens reads it |
+| `launch(token)` | one record, with `name`, `symbol`, `tokenURI` and `url`; `null` when it is no launch |
+| `market(token)` | `{ price, marketCap, quote, source }` in the paired asset's whole units: the curve's price while it sells, its Uniswap v4 pool's once graduated (`source` `curve` or `pool`); `null` figures and `source` `unpriced` where the chain gives no price |
+| `tokenInfo(token)` | any token's `name`, `symbol` and `decimals` |
+| `balanceOf(token, holder)` | a balance, as a BigInt |
+| `stats()`, `launchesFile()`, `history(token)`, `communities()` | the site's data files, as JSON |
+| `tokenUrl(token)`, `launchLink(v)` | the launch's page; a prefilled launch link (`{ url, written, left }`) |
+| `shareLinks(token, text)` | the launch's page with a ready post for X and Telegram (`{ url, x, telegram }`) |
+| `embedCard(token)`, `embedButton(v)` | the embeds above, as HTML |
+
+A record holds `status` and `statusName` (`selling`, `waiting`, `graduated`), `curve`, `quoteToken`,
+`creator`, the reserves, `raised`, `graduationThreshold`, `progressBps`, `pool`, `launchedAt` and
+`holderDistributor`. Amounts are BigInt in the smallest unit. The name, symbol and `tokenURI` are the creator's own
+text: show them as text. An endpoint for another chain is refused before anything is read. [The example page](/sdk)
+lists the newest launches with it.

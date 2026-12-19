@@ -65,6 +65,15 @@ function siteHeaders(text) {
   return out;
 }
 
+/// THE HEADERS vercel.json GIVES /embed/: its "/embed/(.*)" rule, as
+/// [name, value] pairs (none when it has no such rule).
+function embedHeaders(text) {
+  const rule = (JSON.parse(String(text)).headers || []).find((h) => h.source === "/embed/(.*)");
+  return rule ? rule.headers.map((h) => [h.key, h.value]) : [];
+}
+const localNode = (pairs) => pairs.map(([k, v]) => [k, k.toLowerCase() === "content-security-policy"
+  ? v.replace(/connect-src ([^;]*)/, "connect-src $1 http://127.0.0.1:*") : v]);
+
 /// The same headers, with the local node allowed to answer (see above).
 function testHeaders(text) {
   return siteHeaders(text).map(([k, v]) => [k, k.toLowerCase() === "content-security-policy"
@@ -88,7 +97,7 @@ function testConfig() {
 const CLEAN = {
   launchpad: "app.html", launches: "browse.html", markets: "markets.html", curb: "curb.html", docs: "docs.html",
   migrate: "migrate.html", terms: "terms.html", sharing: "sharing.html", portfolio: "portfolio.html", creator: "creator.html",
-  communities: "communities.html",
+  communities: "communities.html", sdk: "sdk.html",
 };
 
 /// WHERE THE VISITOR IS, AS VERCEL ANSWERS /region (vercel.json): region-us.json
@@ -104,6 +113,9 @@ function fileFor(pathname) {
   if (/^\/token\/0x[0-9a-fA-F]{40}\/?$/.test(pathname)) return "app.html";
   // ONE ASSET'S MARKET (/markets/nvdac), as vercel.json's /markets/:symbol.
   if (/^\/markets\/[A-Za-z0-9]{1,12}$/.test(pathname)) return "markets.html";
+  // THE EMBEDS BY NAME, as vercel.json's /embed/card and /embed/launch-button.
+  const embed = /^\/embed\/(card|launch-button)$/.exec(pathname);
+  if (embed) return "embed/" + embed[1] + ".html";
   const name = /^\/([a-z]+)$/.exec(pathname);
   if (name && Object.hasOwn(CLEAN, name[1])) return CLEAN[name[1]];
   return decodeURIComponent(pathname).replace(/^\/+/, "");
@@ -120,6 +132,9 @@ function slashRedirect(pathname, search) {
 function start() {
   const extra = process.env.CURB_E2E_HEADERS === "1"
     ? testHeaders(fs.readFileSync(path.join(ROOT, "_headers"), "utf8")) : [];
+  // /embed/ AS VERCEL SERVES IT: its own rule, in place of the site's.
+  const embedExtra = process.env.CURB_E2E_HEADERS === "1"
+    ? localNode(embedHeaders(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"))) : [];
   http
     .createServer((req, res) => {
       const url = new URL(req.url, "http://127.0.0.1");
@@ -137,7 +152,7 @@ function start() {
         return;
       }
       const send = (status, type, body) => {
-        res.writeHead(status, Object.fromEntries([["content-type", type], ["cache-control", "no-store"], ...extra]));
+        res.writeHead(status, Object.fromEntries([["content-type", type], ["cache-control", "no-store"], ...(url.pathname.startsWith("/embed/") ? embedExtra : extra)]));
         res.end(body);
       };
       if (rel === "config.js" && process.env.CURB_E2E_SITE !== "deployed") {
@@ -167,4 +182,4 @@ function start() {
 const BUILDER_SUFFIX = fs.readFileSync(path.join(ROOT, "builder-code.js"), "utf8").match(/dataSuffix = "0x([0-9a-f]+)"/)[1];
 
 if (require.main === module) start();
-module.exports = { siteHeaders, testHeaders, fileFor, slashRedirect, CLEAN, testConfig, BUILDER_SUFFIX, REGION_US, regionFile };
+module.exports = { siteHeaders, testHeaders, embedHeaders, fileFor, slashRedirect, CLEAN, testConfig, BUILDER_SUFFIX, REGION_US, regionFile };

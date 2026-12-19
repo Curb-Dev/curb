@@ -57,7 +57,8 @@ FORBIDDEN_DIRS="e2e test-results playwright-report node_modules"
 # with its three answers (web/region.js: on the site's own hosts, a page without
 # them sends nothing the gate holds), and what AI agents read (web/llms.txt,
 # web/agents/) with the rules the launch form fills a link by (web/prefill.js).
-REQUIRED="browse.html 404.html config.js topbar.js app.html sharing.html vercel.json _headers _redirects og.png region.js region.json region-us.json region-unknown.json prefill.js llms.txt agents/curb.md agents/SKILL.md agents/deployment.json"
+# And what other sites use: the SDK (web/curb-sdk.js) and the embeds (web/embed/).
+REQUIRED="browse.html 404.html config.js topbar.js app.html sharing.html vercel.json _headers _redirects og.png region.js region.json region-us.json region-unknown.json prefill.js llms.txt agents/curb.md agents/SKILL.md agents/deployment.json curb-sdk.js embed/card.html embed/launch-button.html"
 
 fails=0
 fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
@@ -162,9 +163,20 @@ check_set() {
 
   # ---- the headers: the same policy for both hosts, and it names every
   # inline script a published page carries.
-  local csp_n csp_v hdr
+  local csp_n csp_v hdr site_rule
   csp_n="$(grep -E '^[[:space:]]+Content-Security-Policy:' "$web/_headers" 2>/dev/null | head -1 | sed -E 's/^[[:space:]]+Content-Security-Policy:[[:space:]]*//; s/[[:space:]]+$//')"
-  csp_v="$(grep -oE '"key": *"Content-Security-Policy", *"value": *"[^"]*"' "$web/vercel.json" 2>/dev/null | head -1 | sed -E 's/.*"value": *"//; s/"$//')"
+  # THE SITE'S OWN RULE in vercel.json - "/((?!embed/).*)", or "/(.*)" before
+  # there were embeds - as "Key: value" lines. Only that rule is compared:
+  # the embed rule sends some of the same headers, and a check reading any
+  # rule passed a site rule that differed from _headers (its own selftest).
+  site_rule="$(perl -MJSON::PP -0777 -ne '
+    my $j = eval { decode_json($_) } or exit;
+    for my $r (@{ $j->{headers} || [] }) {
+      next unless $r->{source} eq "/((?!embed/).*)" || $r->{source} eq "/(.*)";
+      print "$_->{key}: $_->{value}\n" for @{ $r->{headers} || [] };
+      last;
+    }' "$web/vercel.json" 2>/dev/null)"
+  csp_v="$(printf '%s\n' "$site_rule" | sed -n 's/^Content-Security-Policy: //p' | head -1)"
   if [ -z "$csp_n" ]; then fail "_headers has no Content-Security-Policy"; fi
   if [ -z "$csp_v" ]; then fail "vercel.json has no Content-Security-Policy"; fi
   if [ -n "$csp_n" ] && [ "$csp_n" != "$csp_v" ]; then fail "the policy in _headers and the one in vercel.json differ"; fi
@@ -175,8 +187,8 @@ check_set() {
              "Permissions-Policy: camera=(), microphone=(), geolocation=()"; do
     perl -ne 'BEGIN { $h = shift; $f = 1 } $f = 0 if /^\s+\Q$h\E\s*$/; END { exit $f }' \
       "$hdr" "$web/_headers" 2>/dev/null || fail "_headers does not send $hdr"
-    perl -ne 'BEGIN { ($k, $v) = (shift, shift); $f = 1 } $f = 0 if /"key": *"\Q$k\E", *"value": *"\Q$v\E"/; END { exit $f }' \
-      "${hdr%%:*}" "${hdr#*: }" "$web/vercel.json" 2>/dev/null || fail "vercel.json does not send $hdr"
+    printf '%s\n' "$site_rule" | perl -ne 'BEGIN { $h = shift; $f = 1 } $f = 0 if /^\Q$h\E$/; END { exit $f }' "$hdr" 2>/dev/null \
+      || fail "vercel.json does not send $hdr"
   done
   case "$csp_n" in *"frame-ancestors 'none'"*) ;; *) fail "the policy does not forbid framing (frame-ancestors 'none')" ;; esac
   local hashes h page n_inline=0
@@ -192,6 +204,57 @@ check_set() {
     done
   done <<< "$set"
   ok "headers checked; $n_inline inline script(s) named by the policy"
+
+  # ---- the embeds (web/embed/): the one place another site may frame.
+  # vercel.json gives every other path the site's headers through ONE rule,
+  # "/((?!embed/).*)", and /embed/ its own, with no X-Frame-Options; the embed
+  # policy runs only this origin's script files, and allows no form, plugin or
+  # <base>. An embed page is a link and nothing more - no form, field, button
+  # or frame, no inline script - and loads only /config.js, /curb-sdk.js and
+  # its own embed/*.js, none of which has code that signs, sends or reaches a
+  # wallet (comments aside). _headers (Netlify, Cloudflare Pages) makes no
+  # exception: there the embeds are refused the frame, as every page is.
+  local why ef src file embad=0
+  while IFS= read -r why; do
+    [ -n "$why" ] && { fail "$why"; embad=1; }
+  done < <(perl -MJSON::PP -0777 -ne '
+    my $j = eval { decode_json($_) } or do { print "vercel.json is not JSON\n"; exit };
+    my @rules = @{ $j->{headers} || [] };
+    my $embed = grep { $_->{source} eq "/embed/(.*)" } @rules;
+    for my $r (@rules) {
+      my %k = map { lc($_->{key}) => $_->{value} } @{ $r->{headers} || [] };
+      next unless exists $k{"content-security-policy"} || exists $k{"x-frame-options"};
+      my $csp = $k{"content-security-policy"} // "";
+      if ($csp =~ /frame-ancestors '"'"'none'"'"'/) {
+        my $want = $embed ? "/((?!embed/).*)" : "/(.*)";
+        print "the site policy is on \x27$r->{source}\x27 - it must be on every path but /embed/: \x27$want\x27\n" unless $r->{source} eq $want;
+        next;
+      }
+      if ($r->{source} ne "/embed/(.*)") { print "\x27$r->{source}\x27 lets other sites frame it - only /embed/(.*) may\n"; next; }
+      print "the embed rule sends X-Frame-Options\n" if exists $k{"x-frame-options"};
+      for my $d ("default-src \x27none\x27;", "script-src \x27self\x27;", "object-src \x27none\x27;", "base-uri \x27none\x27;", "form-action \x27none\x27;") {
+        print "the embed policy does not say $d\n" unless index("$csp;", $d) >= 0;
+      }
+      print "the embed policy runs a script that is not this origin\x27s file\n" if $csp =~ /script-src[^;]*(?:unsafe|https?:|\*|sha256|nonce)/;
+      print "the embed rule does not send X-Content-Type-Options: nosniff\n" unless ($k{"x-content-type-options"} // "") eq "nosniff";
+    }' "$web/vercel.json")
+  for ef in "$web"/embed/*.html; do
+    [ -f "$ef" ] || continue
+    if perl -0777 -ne 'exit(/<script(?![^>]*\bsrc=)[^>]*>\s*\S/ ? 0 : 1)' "$ef"; then fail "embed/${ef##*/} has an inline script"; embad=1; fi
+    if grep -Eiq '<form\b|<input\b|<button\b|<textarea\b|<select\b|<iframe\b' "$ef"; then fail "embed/${ef##*/} has a form, field, button or frame - an embed is a link and nothing more"; embad=1; fi
+    for src in $(perl -0777 -ne 'print "$1\n" while /<script[^>]*\bsrc="([^"]+)"/g' "$ef"); do
+      case "$src" in
+        /config.js|/curb-sdk.js|/embed/*.js) ;;
+        *) fail "embed/${ef##*/} loads $src - an embed loads only /config.js, /curb-sdk.js and embed/*.js"; embad=1; continue ;;
+      esac
+      file="$web$src"
+      if [ ! -f "$file" ]; then fail "embed/${ef##*/} loads $src, which is not there"; embad=1; continue; fi
+      if perl -0777 -ne 's{/\*.*?\*/}{}gs; s{(^|[^:])//[^\n]*}{$1}g; exit(/eth_send|eth_sign|personal_sign|signTypedData|sendRawTransaction|wallet_|\bethereum\b|requestAccounts|walletconnect(?!ProjectId)/i ? 0 : 1)' "$file"; then
+        fail "embed/${ef##*/} loads $src, which has wallet code"; embad=1
+      fi
+    done
+  done
+  [ "$embad" = 0 ] && ok "the embeds: framable alone, under their own policy, a link and no wallet code"
 
   # ---- deploy day: config.js names the deployment ADDRESSES.txt records.
   if [ -n "$addresses" ]; then
@@ -249,6 +312,7 @@ selftest() {
     rm -rf "$t/w" && mkdir -p "$t/w/e2e" "$t/w/test-results" "$t/w/assets" "$t/w/agents"
     find web -maxdepth 1 -type f -exec cp {} "$t/w/" \;
     cp web/agents/* "$t/w/agents/"
+    mkdir -p "$t/w/embed" && cp web/embed/* "$t/w/embed/"
     echo "x" > "$t/w/e2e/site.spec.js"
     echo "{}" > "$t/w/test-results/.last-run.json"
     echo "x" > "$t/w/assets/weth.svg"
@@ -294,6 +358,21 @@ selftest() {
 
   fresh; sed -i 's|"source": "/", "destination": "/browse.html"|"source": "/home", "destination": "/browse.html"|' "$t/w/vercel.json"
   expect fail "vercel.json without the root's rewrite is refused" "does not rewrite /"
+
+  fresh; perl -0777 -pi -e "s/form-action 'none'; frame-ancestors \\*/frame-ancestors */" "$t/w/vercel.json"
+  expect fail "an embed policy that allows a form is refused" "does not say form-action 'none';"
+  fresh; perl -0777 -pi -e 's|"source": "/\(\(\?!embed/\)\.\*\)"|"source": "/(.*)"|' "$t/w/vercel.json"
+  expect fail "the site's policy over /embed/ too (two policies there) is refused" "it must be on every path but /embed/"
+  fresh; perl -0777 -pi -e 's|"source": "/embed/\(\.\*\)"|"source": "/token/(.*)"|' "$t/w/vercel.json"
+  expect fail "a framable policy anywhere but /embed/ is refused" "lets other sites frame it"
+  fresh; perl -0777 -pi -e "s|script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; base-uri 'none'|script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; base-uri 'none'|" "$t/w/vercel.json"
+  expect fail "an embed policy that runs inline script is refused" "does not say script-src 'self';"
+  fresh; perl -0777 -pi -e 's|<script src="/embed/card.js"></script>|<script src="/app.js"></script>|' "$t/w/embed/card.html"
+  expect fail "an embed that loads the site's wallet code is refused" "loads /app.js"
+  fresh; printf '\nwindow.ethereum.request({ method: "eth_sendTransaction" });\n' >> "$t/w/curb-sdk.js"
+  expect fail "an SDK with wallet code is refused" "loads /curb-sdk.js, which has wallet code"
+  fresh; perl -0777 -pi -e 's|</body>|<form action="/x"><button>Go</button></form></body>|' "$t/w/embed/launch-button.html"
+  expect fail "an embed with a form is refused" "an embed is a link and nothing more"
 
   fresh; rm "$t/w/404.html"
   expect fail "no 404 page is refused" "404.html is not in the publish set"

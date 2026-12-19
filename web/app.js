@@ -3569,6 +3569,20 @@ function renderQuoteCards(groups) {
     tabs.appendChild(b);
   }
 
+  // THE ASSETS "DESCRIBE YOUR LAUNCH" CAN NAME: the picker's own, every tab's,
+  // each once (the first factory where an asset has several).
+  const seen = new Set();
+  describeAssets = [];
+  for (const [label, m] of present) {
+    for (const c of m) {
+      const k = String(c.sym || c.quote).toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      describeAssets.push({ symbol: c.sym || "", display: displaySymbol(c.sym) || "", kind: /stock/i.test(label) ? "stock" : "coin", factory: c.factory, tab: label });
+    }
+  }
+  quoteGroups = groups;
+  fillAskAi();
   const members = (present.find(([label]) => label === quoteTab) || [null, []])[1];
   grid.replaceChildren();
   for (const c of members) {
@@ -10135,6 +10149,93 @@ function applyPrefill(q) {
   note.hidden = !lines.length;
 }
 
+/// "DESCRIBE YOUR LAUNCH" (describe.js, decision K4): the sentence, read by
+/// fixed rules on this page, written into the form as typing writes it -
+/// each value only as a launch link's rule takes it (prefill.js check), the
+/// paired asset only if the picker offers it. Never the creator wallet, the
+/// dev buy, slippage, the description, links or image: describe.js returns
+/// no key for them and nothing here writes one. Nothing is sent or stored.
+let describeAssets = [];
+let quoteGroups = null;
+const DESCRIBE_LABEL = { asset: "the paired asset", name: "the name", symbol: "the symbol", tax: "the tax", earn: "who earns it" };
+const listWords = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
+function applyDescribe() {
+  const D = window.CurbDescribe, P = window.CurbPrefill, note = $("describeNote");
+  if (!D || !P || !P.check || !note || !$("describeText")) return;
+  const r = D.parse($("describeText").value, describeAssets);
+  const o = { nameMax: NAME_MAX, symbolMax: SYMBOL_MAX, taxMinBps: Number(TAX_MIN_BPS), taxMaxBps: Number(TAX_MAX_BPS) };
+  const filled = [], left = [];
+  // THE ASSET FIRST: picking one starts it with no dev buy, as a click does.
+  if (r.values.factory) {
+    const pick = $("quotePick");
+    const a = describeAssets.find((x) => same(x.factory, r.values.factory));
+    if (pick && a && [...pick.options].some((op) => same(op.value, a.factory))) {
+      if (!same(pick.value, a.factory)) {
+        if (a.tab && quoteGroups && quoteTab !== a.tab) { quoteTab = a.tab; renderQuoteCards(quoteGroups); }
+        pick.value = [...pick.options].find((op) => same(op.value, a.factory)).value;
+        pick.dispatchEvent(new Event("change"));
+      }
+      filled.push("asset");
+    }
+  }
+  for (const [key, id] of [["name", "nName"], ["symbol", "nSymbol"], ["tax", "nTax"]]) {
+    if (r.values[key] === undefined || !$(id)) continue;
+    const v = P.check(key, String(r.values[key]), o);
+    if (v === null) { left.push(key); continue; }
+    $(id).value = v;
+    $(id).dispatchEvent(new Event("input"));
+    filled.push(key);
+  }
+  if (r.values.earn !== undefined) {
+    const pick = $(r.values.earn === "holders" ? "nShare" : "earnYouPick");
+    if (pick && !pick.disabled) {
+      pick.checked = true;
+      pick.dispatchEvent(new Event("change"));
+      filled.push("earn");
+    } else left.push("earn");
+  }
+  if (filled.length) { renderTaxSplit(); renderLaunchSummary(); }
+  // SAID IN PLAIN TEXT (textContent): what was filled, what was left, what a
+  // description never fills.
+  const lines = [];
+  if (filled.length) lines.push("Filled from your words: " + listWords(filled.map((k) => DESCRIBE_LABEL[k])) + ". Check each field before you create the launch.");
+  if (left.length) lines.push("Left as it was, as written it breaks the field's rule: " + listWords(left.map((k) => DESCRIBE_LABEL[k])) + ". Set it on the form instead.");
+  if (r.unknownAsset) lines.push(r.unknownAsset.slice(0, 20) + " is not an asset this form offers.");
+  if (r.never.length) lines.push("A description never fills the creator wallet or the dev buy" + (r.never.some((x) => /slippage|description/.test(x)) ? ", slippage, the description, links or image" : "") + ": set them on the form yourself.");
+  if (!filled.length && !left.length && !r.unknownAsset) lines.push("Nothing there reads as a name, symbol, asset, tax or who earns it. For example: NEURON, paired with VIRTUAL, 2% tax, holder sharing.");
+  note.textContent = lines.join("\n");
+  note.className = "fhint describeNote" + (filled.length ? " ok" : "");
+}
+/// "ASK YOUR AI": the prompt, with the assets this form offers.
+function fillAskAi() {
+  const box = $("askAiPrompt");
+  if (!box || !window.CurbDescribe) return;
+  box.value = window.CurbDescribe.prompt("https://curbfun.xyz", describeAssets);
+}
+function wireDescribe() {
+  const card = $("describeCard");
+  if (!card || TOKEN_VIEW || !window.CurbDescribe || !window.CurbPrefill || !window.CurbPrefill.check) return;
+  card.hidden = false;
+  $("describeFill").addEventListener("click", applyDescribe);
+  // ENTER READS IT; SHIFT+ENTER IS A NEW LINE.
+  $("describeText").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); applyDescribe(); }
+  });
+  fillAskAi();
+  const copy = $("askAiCopy");
+  copy.addEventListener("click", async () => {
+    fillAskAi();
+    try {
+      await navigator.clipboard.writeText($("askAiPrompt").value);
+      copy.textContent = "Prompt copied";
+    } catch {
+      $("askAiPrompt").select();
+      copy.textContent = "Select and copy it";
+    }
+    setTimeout(() => { copy.textContent = "Copy prompt"; }, 2500);
+  });
+}
+
 /// "COPY LAUNCH LINK": the form's choices as a link that fills them in for
 /// someone else (prefill.js build) - the paired asset, the name, the symbol,
 /// the tax and who earns it, each only where a link may carry it as typed.
@@ -10327,6 +10428,7 @@ async function init() {
   $("refresh").onclick = () => guard(() => { cache = {}; return refresh(); }, { resumeSpeaks: true });
   $("create").onclick = () => guard(createLaunch);
   wireLaunchLink();
+  wireDescribe();
   wireLinksHint();
   $("curveAct").onclick = () => guard(curveAction);
   $("complete").onclick = () => guard(completeGraduation);
@@ -10589,6 +10691,8 @@ async function init() {
 }
 
 window.CurbApp = {
+  // THE ASSETS A DESCRIPTION CAN NAME (a test reads them).
+  describeAssets: () => describeAssets.map((a) => ({ ...a })),
   init, refresh, createLaunch, curveAction, poolAction, completeGraduation, connect, resumePending,
   CANONICAL, canonicalComplaint, warnAboutWhere, normalizeLink,
   quoteBuy, quoteSell, quotePoolSwap, computeCurveQuote, computePoolQuote,

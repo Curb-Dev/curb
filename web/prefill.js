@@ -281,5 +281,5 @@ function notice(r, o) {
   return out;
 }
 
-window.CurbPrefill = { KEYS, NEVER, LINK_DOES_NOT_FILL, parse, build, halfLink, notice };
+window.CurbPrefill = { KEYS, NEVER, LINK_DOES_NOT_FILL, parse, build, halfLink, notice, check };
 })();

@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- A LAUNCH'S CARD FOR ANOTHER SITE'S PAGE (/embed/card?token=0x...): its
+     name, where its curve stands and its paired asset, read from this site's
+     own endpoint (config.js), never from the embedder. READ ONLY: the page
+     loads no wallet code and cannot send a transaction; the whole card is one
+     link that opens the launch's page on Curb in a new tab. Framable by any
+     site under its own policy (vercel.json "/embed/(.*)"), which
+     script/b20/check-publish-set.sh holds to these files. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>A launch on Curb</title>
+<link rel="stylesheet" href="/embed/embed.css" />
+</head>
+<body>
+<a class="ebCard" id="ebCard" href="/launches" target="_blank" rel="noopener noreferrer" data-ready="">
+  <span class="ebTop">
+    <span class="ebMark" id="ebMark" aria-hidden="true">·</span>
+    <span class="ebNames"><b id="ebSymbol">Reading…</b><span id="ebName">A launch on Curb</span></span>
+    <span class="ebStatus" id="ebStatus" hidden></span>
+  </span>
+  <span class="ebFigs">
+    <span class="ebFig"><small>Price</small><b id="ebPrice">—</b></span>
+    <span class="ebFig"><small>Market cap</small><b id="ebCap">—</b></span>
+  </span>
+  <span class="ebBar" aria-hidden="true"><i id="ebFill"></i></span>
+  <span class="ebFoot"><span id="ebLine">&nbsp;</span><span class="ebBrand"><img src="/curb-mark.svg" alt="" />Trade on Curb</span></span>
+</a>
+<script src="/config.js"></script>
+<script src="/curb-sdk.js"></script>
+<script src="/embed/card.js"></script>
+</body>
+</html>

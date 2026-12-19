@@ -1,0 +1,58 @@
+/* CURB'S EMBEDS (/embed/card, /embed/launch-button): drawn inside another
+   site's page, so they fill their frame, follow the visitor's light or dark
+   setting unless the embedder picks one (?theme=light|dark), and never scroll. */
+:root {
+  color-scheme: dark;
+  --bg: #0e131b; --line: #1d2633; --ink: #eef2f7; --dim: #94a0b0;
+  --paint: #0052ff; --paint-hi: #2a6dff; --good: #3ddc97; --track: #1b2431;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { color-scheme: light; --bg: #ffffff; --line: #dfe4ec; --ink: #0c1320; --dim: #5b6678; --good: #0f9d63; --track: #e8edf4; }
+}
+:root[data-theme="light"] { color-scheme: light; --bg: #ffffff; --line: #dfe4ec; --ink: #0c1320; --dim: #5b6678; --good: #0f9d63; --track: #e8edf4; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--ink); }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--paint-hi); outline-offset: 2px; }
+
+/* ---- THE CARD */
+.ebCard { display: flex; flex-direction: column; gap: 12px; height: 100%; padding: 14px 16px; border: 1px solid var(--line);
+  border-radius: 14px; background: var(--bg); }
+.ebCard:hover { border-color: var(--paint); }
+.ebTop { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ebMark { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-weight: 800;
+  font-size: 13px; color: #fff; background: var(--paint); letter-spacing: .02em; }
+.ebNames { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.ebNames b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ebNames span { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ebStatus { flex: none; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+.ebStatus[data-s="selling"] { color: var(--paint-hi); border-color: color-mix(in srgb, var(--paint) 45%, transparent); }
+.ebStatus[data-s="graduated"], .ebStatus[data-s="waiting"] { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, transparent); }
+.ebFigs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ebFig { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ebFig small { font-size: 11px; color: var(--dim); }
+.ebFig b { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ebCard[data-ready="bad"] .ebFigs { display: none; }
+.ebBar { height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.ebBar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--paint), var(--good)); border-radius: inherit; transition: width .4s; }
+.ebFoot { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; color: var(--dim); margin-top: auto; }
+.ebFoot span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ebBrand { flex: none; color: var(--ink); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.ebBrand img { width: 14px; height: 14px; }
+.ebCard[data-ready="bad"] .ebBar { display: none; }
+
+/* ---- THE BUTTON */
+body.ebButtonPage { display: grid; place-items: center; }
+.ebButton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px;
+  border-radius: 11px; background: var(--paint); color: #fff; font-size: 15px; font-weight: 700; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ebButton:hover { background: var(--paint-hi); }
+.ebButton img { width: 20px; height: 20px; flex: none; }
+/* Two lines: the action, then who runs it - small, and never wider than the frame. */
+.ebButtonText { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.15; padding: 6px 0; }
+.ebButtonText b, .ebButtonText small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* THE WORDS FIT THE DOCS' 280 x 60 FRAME with room for a wider system font:
+   14px there, 15px from a 300px frame up. */
+.ebButtonText b { font-size: clamp(13px, 5vw, 15px); }
+.ebButtonText small { font-size: 11px; font-weight: 600; opacity: 0.82; letter-spacing: 0.01em; }
