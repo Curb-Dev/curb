@@ -143,7 +143,8 @@ function served(url: string): boolean {
   if (/^\/sharing\/8453\/(stats|launches)\.json$/.test(p) || /^\/sharing\/8453\/history\/(0x[0-9a-f]{40}|checked)\.json$/.test(p)) return true;
   if (/^\/token\/0x[0-9a-f]{40}$/.test(p)) return true;
   const clean: Record<string, string> = { '/': 'browse.html', '/launchpad': 'app.html', '/launches': 'browse.html', '/curb': 'curb.html',
-    '/docs': 'docs.html', '/migrate': 'migrate.html', '/terms': 'terms.html', '/sharing': 'sharing.html' };
+    '/docs': 'docs.html', '/migrate': 'migrate.html', '/terms': 'terms.html', '/sharing': 'sharing.html',
+    '/markets': 'markets.html' };
   return existsSync(join(WEB, clean[p] ?? p.slice(1)));
 }
 
