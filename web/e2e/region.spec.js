@@ -247,7 +247,7 @@ test("the hosts answer /region by the visitor's country, never cached, and verce
   const scriptAt = (src, name) => src.search(new RegExp('<script src="/?' + name.replace(".", "\\.") + '"></script>'));
   const barred = fs.readdirSync(WEB).filter((f) => f.endsWith(".html") && scriptAt(read(f), "topbar.js") > -1).sort();
   expect(barred, "a page with the bar is not checked here").toEqual(["404.html", "app.html", "browse.html", "curb.html",
-    "docs.html", "launch.html", "migrate.html", "sharing.html", "terms.html"]);
+    "docs.html", "launch.html", "markets.html", "migrate.html", "sharing.html", "terms.html"]);
   for (const html of barred) {
     const src = read(html);
     expect(scriptAt(src, "config.js"), html + " does not load config.js").toBeGreaterThan(-1);
