@@ -83,7 +83,39 @@ function words(raw) {
   return out;
 }
 const wordToBig = (w) => BigInt("0x" + w);
-const word0 = (raw) => { const w = words(raw || "0x"); return w.length ? wordToBig(w[0]) : null; };
+
+/// A FEED'S decimals() ANSWER: a uint8 in a word of its own - or null when the
+/// answer is not one. AN EMPTY OR SHORT ANSWER IS NOT ZERO PLACES. It was read
+/// as Number(null), which is 0, and a price of 8 places read at 0 is a hundred
+/// million times too high: $2,200 shown as $220,000,000,000 (Codex, Sprint 2
+/// review). Chainlink's feeds use 8 and 18; more than MAX_FEED_DECIMALS is not
+/// a feed this file can price.
+const MAX_FEED_DECIMALS = 36;
+function feedDecimals(raw) {
+  const w = words(typeof raw === "string" ? raw : "0x");
+  if (w.length !== 1) return null;
+  const d = wordToBig(w[0]);
+  return d <= BigInt(MAX_FEED_DECIMALS) ? Number(d) : null;
+}
+/// A ROUND AS CHAINLINK RETURNS IT - (roundId, answer, startedAt, updatedAt,
+/// answeredInRound), five words - read with its answer as the int256 it is.
+/// null when the answer has fewer words than that.
+function roundFrom(raw) {
+  const w = words(typeof raw === "string" ? raw : "0x");
+  if (w.length < 5) return null;
+  return { id: wordToBig(w[0]), raw: BigInt.asIntN(256, wordToBig(w[1])), t: Number(wordToBig(w[3])) };
+}
+/// AN ANSWER THAT NAMES THE FEED BUT CANNOT BE PRICED IS A FAILED READ, not "no
+/// feed": its decimals not a uint8, its round short, its time unset or its
+/// answer not above zero. Thrown, so a caller asks again rather than keeping
+/// the asset unpriced - or worse, priced - as if that were the feed's answer.
+function usableFeed(decRaw, roundRaw, feed) {
+  const dec = feedDecimals(decRaw);
+  const latest = roundFrom(roundRaw);
+  if (dec === null) throw new Error("the feed " + feed + " answered decimals() with no uint8");
+  if (!latest || !(latest.t > 0) || latest.raw <= 0n) throw new Error("the feed " + feed + " answered no usable round");
+  return { dec, latest };
+}
 
 /// A whole-unit float from an integer and its decimals, without going through
 /// a Number that cannot hold the integer.
@@ -106,7 +138,9 @@ function decodeString(raw) {
 }
 
 /// One Chainlink feed's answer in dollars, with when it was given - or null
-/// when the feed does not call itself `expect`, or answers nothing positive.
+/// when the feed does not call itself `expect`. A feed that names itself and
+/// answers nothing usable throws (usableFeed): that is a read to make again,
+/// not an asset without a price.
 /// ITS THREE READS ASKED TOGETHER, and the answer used only once the feed has
 /// named itself: one after another they were three round trips before any
 /// dollar figure, and the page showed the pair's own units meanwhile.
@@ -115,11 +149,10 @@ async function feedUsd(call, feed, expect) {
     call(feed, SEL.description), call(feed, SEL.decimals), call(feed, SEL.latestRoundData)]);
   const d = decodeString(descRaw);
   if (d.trim() !== expect) return null;
-  const dec = Number(word0(decRaw));
-  const w = words(roundRaw);
-  const answer = w.length >= 4 ? wordToBig(w[1]) : 0n;
-  const value = answer > 0n && Number.isInteger(dec) ? toFloat(answer, dec) : NaN;
-  return isFinite(value) && value > 0 ? { value, updatedAt: Number(wordToBig(w[3])) } : null;
+  const { dec, latest } = usableFeed(decRaw, roundRaw, feed);
+  const value = toFloat(latest.raw, dec);
+  if (!(isFinite(value) && value > 0)) throw new Error("the feed " + feed + " answered no usable price");
+  return { value, updatedAt: latest.t };
 }
 
 /// DOLLARS PER WHOLE UNIT OF `quote`: { per, src, updatedAt, failed }, with per
@@ -204,28 +237,24 @@ async function roundOf(call, feed, id) {
     let raw;
     try { raw = await call(feed, data); }
     catch (e) { if (isRevertError(e)) return null; last = e; continue; }
-    const w = typeof raw === "string" ? words(raw) : [];
-    if (w.length < 4) { last = new Error("no answer for round " + id); continue; }
-    const t = Number(wordToBig(w[3]));
-    const answer = BigInt.asIntN(256, wordToBig(w[1]));
-    return t > 0 ? { id, raw: answer, t } : null;
+    const r = roundFrom(raw);
+    if (!r) { last = new Error("no answer for round " + id); continue; }
+    return r.t > 0 ? { id, raw: r.raw, t: r.t } : null;
   }
   throw last || new Error("no answer for round " + id);
 }
 
 /// THE FEED FOR `quote`, checked as feedUsd checks it: { feed, name, dec, latest }
-/// with the latest round, or null when there is no feed that names itself.
+/// with the latest round, or null when there is no feed that names itself. A
+/// feed that names itself and answers nothing usable throws (usableFeed).
 async function feedNow(call, quote) {
   const own = USD_FEEDS[String(quote || "").toLowerCase()];
   if (!own) return null;
   const [descRaw, decRaw, roundRaw] = await Promise.all([
     call(own[0], SEL.description), call(own[0], SEL.decimals), call(own[0], SEL.latestRoundData)]);
   if (decodeString(descRaw).trim() !== own[1]) return null;
-  const dec = Number(word0(decRaw));
-  const w = words(roundRaw);
-  if (w.length < 4 || !Number.isInteger(dec)) return null;
-  const latest = { id: wordToBig(w[0]), raw: BigInt.asIntN(256, wordToBig(w[1])), t: Number(wordToBig(w[3])) };
-  return latest.t > 0 ? { feed: own[0], name: own[1], dec, latest } : null;
+  const { dec, latest } = usableFeed(decRaw, roundRaw, own[0]);
+  return { feed: own[0], name: own[1], dec, latest };
 }
 
 /// THE ROUND IN FORCE AT `at`: the last one given at or before it, within the
@@ -303,10 +332,12 @@ async function feedChange({ call, quote, seconds, now }) {
   const at = await roundAtTime(call, f, clock - seconds);
   const v0 = toFloat(at.round.raw, f.dec);
   const v1 = toFloat(f.latest.raw, f.dec);
-  if (!(v0 > 0) || !(v1 > 0)) return null;
+  // A ROUND AT OR BELOW ZERO IS NOT A PRICE TO MEASURE FROM: a failed read, not "no feed".
+  if (!(v0 > 0) || !(v1 > 0)) throw new Error("the feed " + f.feed + " answered a round with no usable price");
   return { change: v1 / v0 - 1, start: { ...at.round, v: v0 }, now: { ...f.latest, v: v1 }, partial: at.partial, name: f.name };
 }
 
-window.CurbPrices = { USD_FEEDS, WETH, feedUsd, usdPerQuote, toFloat, feedNow, roundAtTime, feedHistory, feedChange };
+window.CurbPrices = { USD_FEEDS, WETH, feedUsd, usdPerQuote, toFloat, feedNow, roundAtTime, feedHistory, feedChange,
+  feedDecimals, MAX_FEED_DECIMALS };
 
 })();

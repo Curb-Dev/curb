@@ -121,14 +121,26 @@ function loadImage(src) {
 ///   ticker, name    the launch's
 ///   paired          the paired asset's ticker, as the site prints it (ETH for WETH)
 ///   stock           true when the paired asset is a tokenized stock: the image
-///                   then says that a launch token is no claim on a share
+///                   then says that a launch token is no claim on a share;
+///                   null when the asset's kind could not be read: it then says
+///                   so of any asset, share or company - never nothing
 ///   taxBps          the launch's whole trade fee, in basis points
-///   holders         true when its creator tax goes to its holders
+///   holders         true when its creator share goes to its holders
 ///   image           its logo as a data: URI, or "" - anything else is not drawn
 ///                   (a picture from another site would taint the canvas)
-///   live            true once launched ("Live on Base"), false before
+///   live            true once launched, false before
+///   official        true only on Curb's own deployment on Base, as the caller
+///                   checked it (studio.js officialDeployment): only then does
+///                   the image say "Live on Base" or "Launching on Base". A
+///                   fork's or another deployment's launch says "Test
+///                   deployment" (Codex, Sprint 2 review)
+///   graduated       true once its liquidity is in its locked pool
+/// WHAT THE PILLS CLAIM IS WHAT IS TRUE AT THE TIME: holders receive the
+/// creator's share of the fee, not the whole fee (the platform keeps its
+/// part); and the liquidity is locked when the launch graduates, not before.
 /// @return Promise<{ canvas, lines }> - lines, every text drawn, in order.
-async function banner({ ticker, name, paired, stock = false, taxBps, holders = false, image = "", live = false, site = "curbfun.xyz" }) {
+async function banner({ ticker, name, paired, stock = false, taxBps, holders = false, image = "", live = false,
+  official = false, graduated = false, site = "curbfun.xyz" }) {
   const W = 1200, H = 675;
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
@@ -170,9 +182,9 @@ async function banner({ ticker, name, paired, stock = false, taxBps, holders = f
   ctx.textAlign = "left";
   ctx.fillText(say("Curb"), 136, 78);
   ctx.textAlign = "right";
-  ctx.fillStyle = live ? "#3ddc97" : "#94a0b0";
+  ctx.fillStyle = official && live ? "#3ddc97" : "#94a0b0";
   ctx.font = "650 26px " + FONT;
-  ctx.fillText(say(live ? "Live on Base" : "Launching on Base"), W - 56, 78);
+  ctx.fillText(say(!official ? "Test deployment" : live ? "Live on Base" : "Launching on Base"), W - 56, 78);
 
   // THE LOGO AND THE TICKER.
   const lx = 64, ly = 190, ls = 168;
@@ -204,16 +216,21 @@ async function banner({ ticker, name, paired, stock = false, taxBps, holders = f
     ctx.fillText(say(nm), tx, ly + 152);
   }
 
-  // WHAT IT IS, AS PILLS.
+  // WHAT IT IS, AS PILLS - a second row when the three do not fit in one, so a
+  // long asset name and the longer sharing words never run off the image.
   let px = 64;
-  const py = 432;
+  let py = 432;
   const pct = (bps) => { const n = Number(bps) / 100; return (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, "")) + "%"; };
-  px += pill(ctx, px, py, say("Paired with " + paired), { fill: "rgba(0,82,255,0.22)", stroke: "rgba(42,109,255,0.7)", ink: "#eef2f7" }) + 14;
-  if (taxBps !== null && taxBps !== undefined) {
-    px += pill(ctx, px, py, say(pct(taxBps) + " trade fee"), { fill: "#131a24", stroke: "#2b3748", ink: "#eef2f7" }) + 14;
+  const pills = [["Paired with " + paired, { fill: "rgba(0,82,255,0.22)", stroke: "rgba(42,109,255,0.7)", ink: "#eef2f7" }]];
+  if (taxBps !== null && taxBps !== undefined) pills.push([pct(taxBps) + " trade fee", { fill: "#131a24", stroke: "#2b3748", ink: "#eef2f7" }]);
+  pills.push([holders ? "Holders receive the creator share" : graduated ? "Liquidity locked for good" : "Liquidity locks at graduation",
+    { fill: holders ? "rgba(61,220,151,0.16)" : "#131a24", stroke: holders ? "rgba(61,220,151,0.6)" : "#2b3748", ink: holders ? "#3ddc97" : "#eef2f7" }]);
+  for (const [text, look] of pills) {
+    ctx.font = "650 26px " + FONT;
+    const w = ctx.measureText(text).width + 26 * 1.3;
+    if (px > 64 && px + w > W - 56) { px = 64; py += 62; }
+    px += pill(ctx, px, py, say(text), look) + 14;
   }
-  pill(ctx, px, py, say(holders ? "Holders earn the tax" : "Liquidity locked forever"),
-    { fill: holders ? "rgba(61,220,151,0.16)" : "#131a24", stroke: holders ? "rgba(61,220,151,0.6)" : "#2b3748", ink: holders ? "#3ddc97" : "#eef2f7" });
 
   // THE FOOT: the address to go to, and for a stock what it is not.
   ctx.fillStyle = "#eef2f7";
@@ -221,10 +238,11 @@ async function banner({ ticker, name, paired, stock = false, taxBps, holders = f
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.fillText(say(site), 64, 600);
-  if (stock) {
+  if (stock === true || stock === null || stock === undefined) {
     ctx.fillStyle = "#7a8698";
     ctx.font = "500 19px " + FONT;
-    ctx.fillText(say(paired + " is a tokenized stock issued by others. A launch token gives no claim on any share."), 64, 640);
+    ctx.fillText(say(stock === true ? paired + " is a tokenized stock issued by others. A launch token gives no claim on any share."
+      : "A launch token gives no claim on any asset, share or company."), 64, 640);
   }
   return { canvas, lines };
 }

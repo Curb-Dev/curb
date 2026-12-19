@@ -390,14 +390,28 @@ function drawHead(v) {
     promo.type = "button";
     promo.id = "tvPromo";
     promo.textContent = "Promo image";
-    promo.onclick = () => {
-      const v = view();
-      const ctx = S().ctx;
-      if (!v || !ctx) return;
+    // A PRESS BEFORE THE PAGE HAS READ THE LAUNCH AND ITS ASSET IS KEPT: the
+    // button shows it is reading, and draws once both are in - it did nothing
+    // at all, and an early press looked like a broken button.
+    promo.onclick = async () => {
+      if (promo.getAttribute("aria-busy") === "true") return;
+      let v = view(), ctx = S().ctx;
+      if (!v || !ctx) {
+        promo.setAttribute("aria-busy", "true");
+        promo.textContent = "Reading…";
+        for (let i = 0; i < 60 && !(v && ctx); i++) {
+          await new Promise((r) => setTimeout(r, 250));
+          v = view(); ctx = S().ctx;
+        }
+        promo.removeAttribute("aria-busy");
+        promo.textContent = "Promo image";
+        if (!v || !ctx) { promo.title = "This launch could not be read just now. Try again in a moment."; return; }
+        promo.removeAttribute("title");
+      }
       const raw = info.meta && typeof info.meta.image === "string" ? info.meta.image : "";
       window.CurbStudio.promoForToken({ token: T.token, ticker: info.symbol, name: info.name, paired: quoteSym(),
         quote: ctx.quote, curve: v.curve, holders: sharingOn(), image: raw.startsWith("data:") ? raw : "",
-        onBase: T.chainId === 8453 });
+        onBase: T.chainId === 8453, graduated: Number(v.status) === 3 });
     };
     links.append(promo);
   }
@@ -1905,34 +1919,72 @@ async function timeTrades() {
 ///   c  in dollars, (1 + a)(1 + b) - 1 - the other two compounded, so the three
 ///      always agree.
 /// Without the asset's feed, or before it answers, a and c are "—" or "…",
-/// never 0. The feed is asked again at most once a minute per window; a read
-/// that FAILED (the node busy or refusing) is not an answer, and is asked again
-/// in a few seconds rather than shown as unknown for the minute.
+/// never 0.
+///
+/// ONE READ AT A TIME PER WINDOW, AND NONE SOONER THAN IT IS DUE. A window is
+/// the token, the asset and the range - NOT its first second. 1H, 6H and 1D
+/// start at "now - range", which moves every second, and with that start in
+/// the key every draw was a new window: an answer was filed under a key
+/// already gone, and a failed read was followed at once by another, seven in a
+/// row before any timer ran (Codex, Sprint 2 review). ALL's start is fixed, and
+/// is part of its window. An answer is kept a minute and drawn through it while
+/// the range's edges move on; a FAILED read (the node busy or refusing, or a
+/// feed answering nothing usable) is no answer, and the next waits
+/// PERF_RETRY_MS, doubling after each failure in a row up to the minute, with
+/// one timer to draw it. A read for a window the page has left is dropped.
+const PERF_FRESH_MS = 60 * 1000;
 const PERF_RETRY_MS = 5000;
-const perf = { key: "", at: 0, res: undefined, asking: null };
+const perf = { key: "", res: undefined, next: 0, fails: 0, asking: "", timer: 0, s: null, e: null };
+/// AN ANSWER IS DRAWN WHEN IT COMES, into the window it was asked for: from the
+/// edges that window was last drawn with, not through drawChart, which draws
+/// nothing while the launch or its dollar rate is being read again - and left
+/// the box at "…" until the next draw, a minute or more on a quiet launch.
+function perfAgain(key) {
+  if (perf.key !== key) return;
+  if (perf.s && perf.e) drawPerf(perf.s, perf.e);
+  drawChart();
+}
 function drawPerf(s, e) {
   const box = $("tvPerf");
   if (!box) return;
   const ctx = S().ctx;
-  // NO PRICE AT ALL: nothing to say. A draw that cannot say it now (a window of
-  // no length, the asset not read yet) leaves the last one standing.
+  // NO PRICE AT ALL: nothing to say. A draw that cannot say it now (the asset
+  // not read yet) leaves the last one standing.
   if (!s || !e) { box.hidden = true; return; }
-  if (!(s.p > 0) || !(e.p > 0) || !(e.t > s.t) || !ctx || !ctx.quote) return;
+  if (!(s.p > 0) || !(e.p > 0) || !ctx || !ctx.quote) return;
+  // A WINDOW OF NO LENGTH - the first trade in the chain's own second, now -
+  // is read as the one second it is. Left standing, the box went on naming
+  // the range it was last drawn for after another was picked ("Since its
+  // first trade" under 1H), and a new launch's box was not drawn at all.
+  if (!(e.t > s.t)) e = { ...e, t: s.t + 1 };
   const b = e.p / s.p - 1;
   const sym = quoteSym();
-  const key = [T.token, ctx.quote, Math.round(s.t)].join("|").toLowerCase();
-  const fresh = perf.key === key && Date.now() - perf.at < 60 * 1000;
-  if (!fresh && !perf.asking && Prices && Prices.feedChange) {
-    const seconds = Math.round(e.t - s.t), now = Math.round(e.t);
-    perf.asking = Prices.feedChange({ call, quote: ctx.quote, seconds, now })
-      .then((r) => Object.assign(perf, { key, res: r && !r.partial && isFinite(r.change) ? r : null, at: Date.now() }))
-      .catch(() => {
-        Object.assign(perf, { key, res: null, at: Date.now() - 60 * 1000 + PERF_RETRY_MS });
-        setTimeout(drawChart, PERF_RETRY_MS + 50);
-      })
-      .finally(() => { perf.asking = null; drawChart(); });
+  const key = [T.token, ctx.quote, T.range ? "range " + T.range : "all from " + Math.round(s.t)].join("|").toLowerCase();
+  perf.s = s;
+  perf.e = e;
+  // A NEW WINDOW STARTS CLEAN: the last one's retry timer would otherwise stand
+  // in for this one's, and fire on the old window's schedule.
+  if (perf.key !== key) {
+    clearTimeout(perf.timer);
+    Object.assign(perf, { key, res: undefined, next: 0, fails: 0, timer: 0 });
   }
-  const r = perf.key === key ? perf.res : undefined;
+  if (Date.now() >= perf.next && perf.asking !== key && Prices && Prices.feedChange) {
+    const seconds = Math.round(e.t - s.t), now = Math.round(e.t);
+    perf.asking = key;
+    Prices.feedChange({ call, quote: ctx.quote, seconds, now })
+      .then((r) => {
+        if (perf.key !== key) return;
+        Object.assign(perf, { res: r && !r.partial && isFinite(r.change) ? r : null, next: Date.now() + PERF_FRESH_MS, fails: 0 });
+      }, () => {
+        if (perf.key !== key) return;
+        perf.fails++;
+        const wait = Math.min(PERF_FRESH_MS, PERF_RETRY_MS * 2 ** (perf.fails - 1));
+        Object.assign(perf, { res: perf.res === undefined ? null : perf.res, next: Date.now() + wait });
+        if (!perf.timer) perf.timer = setTimeout(() => { perf.timer = 0; perfAgain(perf.key); }, wait + 50);
+      })
+      .finally(() => { if (perf.asking === key) perf.asking = ""; perfAgain(key); });
+  }
+  const r = perf.res;
   const a = r ? r.change : null;
   const c = a === null ? null : (1 + a) * (1 + b) - 1;
   const pct = (x) => (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(2) + "%";
@@ -1955,7 +2007,8 @@ function drawPerf(s, e) {
       "Its price in " + sym + ", compounded with " + sym + "'s own move in dollars."),
     item("pair", b, "in " + sym, "Its price in " + sym + ", at the chart's first point and its last."),
     item("asset", a, sym + " itself", r ? sym + " / USD by Chainlink, round " + r.start.id + " to round " + r.now.id + "." :
-      r === null ? "No dollar price of " + sym + " for this whole window." : ""));
+      r === null ? (perf.fails ? sym + "'s feed could not be read just now; it is asked again shortly."
+        : "No dollar price of " + sym + " for this whole window.") : ""));
   box.dataset.b = String(b);
   box.dataset.a = a === null ? "" : String(a);
   box.dataset.c = c === null ? "" : String(c);

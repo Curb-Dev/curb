@@ -15,13 +15,23 @@
 //                         that could not be read whole says "—", never 0.
 //   liquidity             the same read: what each bonding curve holds of the
 //                         asset (its real reserve, not the phantom), plus the
-//                         asset's side of each graduated launch's Uniswap pool
-//                         at the pool's price. One pool unread: "—".
-//   volume                stats.json, as the site's index last wrote it. An
-//                         asset the file names has its numbers; one it leaves
-//                         out has none only when the file holds every launch
-//                         the registry has (browse.js statsWhole, the lesson of
-//                         19 December 2026) - otherwise "—".
+//                         asset's side of each graduated launch's LOCKED
+//                         POSITION at the pool's price - that position's own
+//                         liquidity between its own ticks, read off its lock
+//                         (lockedPosition). Not the pool's active liquidity:
+//                         anyone may add a position to a graduated pool, and a
+//                         narrow one multiplied what was counted (Codex,
+//                         Sprint 2 review). Others' positions are not counted.
+//                         One position unread: "—".
+//   volume                stats.json, as the site's index last wrote it: what
+//                         crossed every curve and pool in the asset, valued at
+//                         the asset's price NOW - not each trade's own - as
+//                         the notes say. Shown for an asset only when the file
+//                         counts as many of its launches as the registry holds
+//                         on this visit; a launch the index has not counted yet
+//                         makes it "—", never a stale figure or "$0" (the
+//                         lesson of 19 December 2026). An asset with no launch
+//                         at all has none: "$0".
 //
 // ONLY ON THE SITE'S OWN ENDPOINT AND CHAIN, as the launches page reads its
 // asset strip: deployment.json describes that deployment and no other. Display
@@ -44,7 +54,12 @@ const SIGS = {
   symbol: sig("symbol()"),
   name: sig("name()"),
   getSlot0: sig("getSlot0(bytes32)"),
-  getLiquidity: sig("getLiquidity(bytes32)"),
+  graduator: sig("graduator()"),
+  lockOf: sig("lockOf(address)"),
+  tokenId: sig("tokenId()"),
+  positionManager: sig("positionManager()"),
+  getPositionLiquidity: sig("getPositionLiquidity(uint256)"),
+  positionInfo: sig("positionInfo(uint256)"),
 };
 /// UNISWAP V4'S StateView ON BASE (app.js STATE_VIEW, browse.js STATE_VIEW).
 const STATE_VIEW = "0xa3c0c9b65bad0b08107aa264b0f3db444b867a71";
@@ -276,15 +291,11 @@ async function readChain() {
       return page;
     }));
     const rows = pages.flat();
-    await Promise.all(rows.filter((v) => v.status === STATUS.GRADUATED).map(async (v) => {
-      try {
-        const [slot, liq] = await Promise.all([call(STATE_VIEW, SIGS.getSlot0 + v.poolId.slice(2)),
-          call(STATE_VIEW, SIGS.getLiquidity + v.poolId.slice(2))]);
-        const sh = (slot || "0x").replace(/^0x/, "");
-        const lh = (liq || "0x").replace(/^0x/, "");
-        if (sh.length < WORD || lh.length < WORD) throw new Error("no pool state");
-        v.pool = { sqrt: numAt(sh, 0), liquidity: numAt(lh, 0) };
-      } catch { v.pool = { error: true }; }
+    const grads = rows.filter((v) => v.status === STATUS.GRADUATED);
+    let graduator = null;
+    if (grads.length) graduator = await call(S.lens, SIGS.graduator).then(oneAddress, () => null);
+    await Promise.all(grads.map(async (v) => {
+      try { v.pool = await lockedPosition(graduator, v); } catch { v.pool = { error: true }; }
     }));
     // WHAT THE SITE NO LONGER SHOWS (config.js hiddenLaunches, hiddenFactories)
     // is counted - it is on chain - and left out of the list.
@@ -297,6 +308,41 @@ async function readChain() {
   } catch (e) {
     return { total: null, error: "The launches could not be read just now (" + String((e && e.message) || e).slice(0, 120) + ")." };
   }
+}
+
+/// One address out of a one-word answer; throws on anything else.
+function oneAddress(raw) {
+  const h = String(raw || "").replace(/^0x/, "");
+  if (h.length !== WORD || !/^0{24}/.test(h)) throw new Error("not an address");
+  return "0x" + h.slice(24).toLowerCase();
+}
+/// THE GRADUATION POSITION OF ONE GRADUATED LAUNCH, as its lock holds it:
+/// { sqrt, liquidity, tickLower, tickUpper } - the pool's price now, and the
+/// position's own liquidity and ticks from the position manager. The lock is
+/// the graduator's record (lockOf), the token id and the manager the lock's
+/// own; the position is held to the launch's pool by the pool id PositionInfo
+/// carries. Anything missing or not matching throws, and the asset's
+/// liquidity is then "—".
+async function lockedPosition(graduator, v) {
+  if (!graduator) throw new Error("the lens named no graduator");
+  const [lockRaw, slot] = await Promise.all([call(graduator, SIGS.lockOf + pad(v.token)),
+    call(STATE_VIEW, SIGS.getSlot0 + v.poolId.slice(2))]);
+  const lock = oneAddress(lockRaw);
+  if (/^0x0{40}$/.test(lock)) throw new Error("no lock recorded");
+  const sh = String(slot || "0x").replace(/^0x/, "");
+  if (sh.length < WORD) throw new Error("no pool state");
+  const [pmRaw, idRaw] = await Promise.all([call(lock, SIGS.positionManager), call(lock, SIGS.tokenId)]);
+  const pm = oneAddress(pmRaw);
+  const ih = String(idRaw || "0x").replace(/^0x/, "");
+  if (ih.length !== WORD) throw new Error("no token id");
+  const id = numAt(ih, 0);
+  const [liqRaw, infoRaw] = await Promise.all([call(pm, SIGS.getPositionLiquidity + pad(id)), call(pm, SIGS.positionInfo + pad(id))]);
+  const lh = String(liqRaw || "0x").replace(/^0x/, ""), fh = String(infoRaw || "0x").replace(/^0x/, "");
+  if (lh.length !== WORD || fh.length !== WORD) throw new Error("no position");
+  const info = numAt(fh, 0);
+  // PositionInfo: | 200 bits of the pool id | 24 tickUpper | 24 tickLower | 8 |.
+  if ((info >> 56n) !== (BigInt(v.poolId) >> 56n)) throw new Error("the lock's position is in another pool");
+  return { sqrt: numAt(sh, 0), liquidity: numAt(lh, 0), ...ticksOf(info) };
 }
 
 async function readStats() {
@@ -331,40 +377,72 @@ function onChain(a) {
   return { count: rows.length, grad, liq: known ? liq : null, rows };
 }
 
-/// THE ASSET'S SIDE OF A POOL AT ITS PRICE, from its liquidity: L·2^96/√P of
-/// currency0, L·√P/2^96 of currency1 - what a full-range position of that
-/// liquidity holds, which the graduation position is. null when unread.
-function poolQuote(v) {
-  if (!v.pool || v.pool.error) return null;
-  const { sqrt, liquidity } = v.pool;
-  if (sqrt === 0n || liquidity === 0n) return 0n;
-  return v.currency0 === v.quote ? (liquidity * Q96) / sqrt : (liquidity * sqrt) / Q96;
+// ------------------------------------------------- Uniswap v4's arithmetic
+// sharing.js's, the same lines: TickMath.getSqrtPriceAtTick and what a
+// position's liquidity is worth between its ticks, rounded down as a removal
+// pays it. studio.spec holds this page's figure against a removal of the
+// locked position made on the fork.
+const MAX_U256 = (1n << 256n) - 1n;
+const TICK_FACTORS = [
+  [0x2n, 0xfff97272373d413259a46990580e213an], [0x4n, 0xfff2e50f5f656932ef12357cf3c7fdccn],
+  [0x8n, 0xffe5caca7e10e4e61c3624eaa0941cd0n], [0x10n, 0xffcb9843d60f6159c9db58835c926644n],
+  [0x20n, 0xff973b41fa98c081472e6896dfb254c0n], [0x40n, 0xff2ea16466c96a3843ec78b326b52861n],
+  [0x80n, 0xfe5dee046a99a2a811c461f1969c3053n], [0x100n, 0xfcbe86c7900a88aedcffc83b479aa3a4n],
+  [0x200n, 0xf987a7253ac413176f2b074cf7815e54n], [0x400n, 0xf3392b0822b70005940c7a398e4b70f3n],
+  [0x800n, 0xe7159475a2c29b7443b29c7fa6e889d9n], [0x1000n, 0xd097f3bdfd2022b8845ad8f792aa5825n],
+  [0x2000n, 0xa9f746462d870fdf8a65dc1f90e061e5n], [0x4000n, 0x70d869a156d2a1b890bb3df62baf32f7n],
+  [0x8000n, 0x31be135f97d08fd981231505542fcfa6n], [0x10000n, 0x9aa508b5b7a84e1c677de54f3e99bc9n],
+  [0x20000n, 0x5d6af8dedb81196699c329225ee604n], [0x40000n, 0x2216e584f5fa1ea926041bedfe98n],
+  [0x80000n, 0x48a170391f7dc42444e8fa2n],
+];
+function sqrtAtTick(tick) {
+  const t = BigInt(tick);
+  const abs = t < 0n ? -t : t;
+  if (abs > 887272n) throw new Error("tick out of range");
+  let ratio = (abs & 1n) !== 0n ? 0xfffcb933bd6fad37aa2d162d1a594001n : 0x100000000000000000000000000000000n;
+  for (const [bit, f] of TICK_FACTORS) if ((abs & bit) !== 0n) ratio = (ratio * f) >> 128n;
+  if (t > 0n) ratio = MAX_U256 / ratio;
+  return (ratio >> 32n) + (ratio % (1n << 32n) === 0n ? 0n : 1n);
+}
+function amountsFor(liquidity, sqrtP, tickLower, tickUpper) {
+  let sa = sqrtAtTick(tickLower), sb = sqrtAtTick(tickUpper);
+  if (sa > sb) [sa, sb] = [sb, sa];
+  const L = BigInt(liquidity);
+  const a0 = (lo, hi) => ((L * Q96 * (hi - lo)) / hi) / lo;
+  const a1 = (lo, hi) => (L * (hi - lo)) / Q96;
+  if (sqrtP <= sa) return { amount0: a0(sa, sb), amount1: 0n };
+  if (sqrtP >= sb) return { amount0: 0n, amount1: a1(sa, sb) };
+  return { amount0: a0(sqrtP, sb), amount1: a1(sa, sqrtP) };
+}
+function ticksOf(info) {
+  const x = BigInt(info);
+  const s24 = (n0) => { const n = n0 & 0xffffffn; return Number(n >= 0x800000n ? n - 0x1000000n : n); };
+  return { tickLower: s24(x >> 8n), tickUpper: s24(x >> 32n) };
 }
 
-/// stats.json holds every launch the registry holds: one entry each, its
-/// totals adding up to them, and as many as the registry's count read now.
-function statsWhole() {
-  const j = S.stats;
-  if (!j || !S.chain || S.chain.error) return false;
-  const n = Object.keys(j.launches).length;
-  let sum = 0;
-  for (const t of Object.values(j.totals)) {
-    if (!t || !Number.isSafeInteger(t.launches) || t.launches < 0) return false;
-    sum += t.launches;
-  }
-  return sum === n && n === S.chain.total;
+/// THE ASSET'S SIDE OF A GRADUATED LAUNCH'S LOCKED POSITION at the pool's
+/// price now, in raw units; null when unread.
+function poolQuote(v) {
+  if (!v.pool || v.pool.error) return null;
+  const { sqrt, liquidity, tickLower, tickUpper } = v.pool;
+  if (liquidity === 0n) return 0n;
+  if (!(sqrt > 0n)) return null;
+  const amt = amountsFor(liquidity, sqrt, tickLower, tickUpper);
+  return v.currency0 === v.quote ? amt.amount0 : amt.amount1;
 }
 
 /// THE ASSET'S VOLUME, curve and pool, in its raw units - or null where it is
-/// not known (see the head of this file).
+/// not known (see the head of this file): the file must count exactly the
+/// launches the registry holds for this asset.
 function volumeOf(a) {
   const j = S.stats;
-  if (!j) return null;
-  const has = Object.prototype.hasOwnProperty.call(j.totals, a.token);
-  if (!has) return statsWhole() ? 0n : null;
+  const c = onChain(a);
+  if (!j || !c) return null;
+  if (!Object.prototype.hasOwnProperty.call(j.totals, a.token)) return c.count === 0 ? 0n : null;
   const t = j.totals[a.token];
   const whole = (s) => typeof s === "string" && /^(0|[1-9][0-9]*)$/.test(s);
   if (!t || t.decimals !== a.decimals || !whole(t.curveVolume) || !whole(t.poolVolume)) return null;
+  if (t.launches !== c.count) return null;
   return BigInt(t.curveVolume) + BigInt(t.poolVolume);
 }
 
@@ -412,13 +490,24 @@ function changeSpan(span, a) {
   span.removeAttribute("data-from-round");
   span.removeAttribute("data-to-round");
   if (f === undefined) { span.textContent = "…"; span.title = "Reading the feed."; return; }
-  if (!f || f.error) { span.textContent = "—"; span.title = f && f.error ? "The feed could not be read just now." : "No Chainlink feed."; return; }
+  if (!f || f.error) { span.textContent = "—"; span.title = f && f.error ? "The feed could not be read just now; it is asked again shortly." : "No Chainlink feed."; return; }
+  // A FEED WHOSE PRESENT PHASE BEGAN WITHIN THE DAY HAS NO 24-HOUR CHANGE: its
+  // first round is all there is to measure from, and a change over two and a
+  // half hours was labelled "24h" (Codex, Sprint 2 review). The token page
+  // hides it the same way.
+  if (f.partial) {
+    span.textContent = "—";
+    span.title = "No 24-hour change: the feed's present phase began " + utc(f.start.t) + ", less than a day ago.";
+    span.dataset.partial = "true";
+    return;
+  }
+  delete span.dataset.partial;
   span.textContent = pct(f.change) + " 24h";
   span.classList.add(f.change >= 0 ? "up" : "down");
   span.dataset.fromRound = f.start.id.toString();
   span.dataset.toRound = f.now.id.toString();
   span.title = "From " + priceText(f.start.v) + " (round given " + utc(f.start.t) + ") to " + priceText(f.now.v) +
-    " (round given " + utc(f.now.t) + ")" + (f.partial ? " - the feed's present phase began within the day" : "") + ".";
+    " (round given " + utc(f.now.t) + ").";
 }
 
 function figure(dl, label, text, title, key) {
@@ -470,12 +559,13 @@ function cardOf(a) {
   const vol = volumeOf(a);
   const volUsd = inUsd(a, vol);
   figure(dl, "Volume", S.stats === undefined || reading ? "…" : volUsd !== null ? usd(volUsd) : "—",
-    vol !== null ? toFloat(vol, a.decimals).toLocaleString("en-US", { maximumFractionDigits: 6 }) + " " + display(a) + ", all time, from the index"
-      : S.stats === undefined || reading ? "" : "Not known: the index does not hold every launch yet.", "volume");
+    vol !== null ? toFloat(vol, a.decimals).toLocaleString("en-US", { maximumFractionDigits: 6 }) + " " + display(a) +
+      " since launch, from the index, valued at the price now"
+      : S.stats === undefined || reading ? "" : "Not known: the index has not counted every " + display(a) + " launch yet.", "volume");
   const liqUsd = c && c.liq !== null ? inUsd(a, c.liq) : null;
   figure(dl, "Liquidity", reading ? "…" : liqUsd !== null ? usd(liqUsd) : "—",
     c && c.liq !== null ? toFloat(c.liq, a.decimals).toLocaleString("en-US", { maximumFractionDigits: 6 }) + " " + display(a) +
-      " in its bonding curves and its graduated launches' pools" : "", "liquidity");
+      " in its bonding curves and its graduated launches' locked pool positions" : "", "liquidity");
   card.append(dl);
 
   const foot = el("div", "mkFoot");
@@ -490,6 +580,10 @@ function cardOf(a) {
   return card;
 }
 
+/// WHAT THE VOLUME IS, IN WORDS ON THE PAGE: its time and its pricing.
+const VOLUME_WORDS = "Volume: what crossed every curve and pool in the asset since launch, from Curb's index, valued at the " +
+  "asset's price now rather than each trade's own. \"—\" until the index has counted every launch on the asset.";
+
 function drawIndex() {
   $("mkIndex").hidden = false;
   $("mkAsset").hidden = true;
@@ -501,14 +595,14 @@ function drawIndex() {
   notes.push("Prices: each asset's own Chainlink feed on Base, as it last answered; the change is from the round in force " +
     "24 hours ago by the chain's clock. Stock feeds follow US market hours, so over a weekend they hold Friday's close.");
   notes.push("Launches and liquidity: read from Curb's registry on this visit. Liquidity is what each bonding curve holds of " +
-    "the asset, plus the asset's side of each graduated launch's Uniswap pool at its price.");
+    "the asset, plus the asset's side of each graduated launch's locked pool position at the pool's price; positions others " +
+    "add to those pools are not counted.");
   if (S.stats) {
     const g = S.stats.generatedAt || {};
     // THE FILE IS WRITTEN ONLY WHEN ITS NUMBERS CHANGE (index-history.ts), so
     // its block is when they last changed, not when the chain was last read.
-    notes.push("Volume: every curve and pool trade, from Curb's index" +
-      (Number.isSafeInteger(g.block) ? ", whose figures last changed at block " + g.block.toLocaleString("en-US") +
-        (Number.isSafeInteger(g.timestamp) ? " (" + utc(g.timestamp) + ")" : "") : "") + ".");
+    notes.push(VOLUME_WORDS + (Number.isSafeInteger(g.block) ? " The index's figures last changed at block " +
+      g.block.toLocaleString("en-US") + (Number.isSafeInteger(g.timestamp) ? " (" + utc(g.timestamp) + ")" : "") + "." : ""));
   } else if (S.stats === null) {
     notes.push("Volume: Curb's index could not be read just now, so no volume is shown.");
   }
@@ -547,8 +641,9 @@ function drawAsset() {
   const vol = volumeOf(a);
   const volUsd = inUsd(a, vol);
   $("mkAssetVolume").textContent = S.stats === undefined || reading ? "…" : volUsd !== null ? usd(volUsd) : "—";
-  $("mkAssetVolume").title = vol !== null ? toFloat(vol, a.decimals).toLocaleString("en-US", { maximumFractionDigits: 6 }) + " " + display(a)
-    : S.stats === undefined || reading ? "" : "Not known: the index does not hold every launch yet.";
+  $("mkAssetVolume").title = vol !== null ? toFloat(vol, a.decimals).toLocaleString("en-US", { maximumFractionDigits: 6 }) + " " + display(a) +
+    " since launch, valued at the price now"
+    : S.stats === undefined || reading ? "" : "Not known: the index has not counted every " + display(a) + " launch yet.";
   const liqUsd = c && c.liq !== null ? inUsd(a, c.liq) : null;
   $("mkAssetLiq").textContent = reading ? "…" : liqUsd !== null ? usd(liqUsd) : "—";
   $("mkAssetLiq").title = c && c.liq !== null ? toFloat(c.liq, a.decimals).toLocaleString("en-US", { maximumFractionDigits: 6 }) + " " + display(a) : "";
@@ -576,11 +671,12 @@ function drawAsset() {
   drawChart();
   const notes = [];
   notes.push("Launches, graduations and liquidity: read from Curb's registry on this visit. Liquidity is what each bonding curve " +
-    "holds of " + display(a) + ", plus its side of each graduated launch's Uniswap pool at its price.");
+    "holds of " + display(a) + ", plus its side of each graduated launch's locked pool position at the pool's price; positions " +
+    "others add to those pools are not counted.");
   if (S.stats) {
     const g = S.stats.generatedAt || {};
-    notes.push("Volume: every curve and pool trade, from Curb's index" +
-      (Number.isSafeInteger(g.block) ? ", whose figures last changed at block " + g.block.toLocaleString("en-US") : "") + ".");
+    notes.push(VOLUME_WORDS + (Number.isSafeInteger(g.block) ? " The index's figures last changed at block " +
+      g.block.toLocaleString("en-US") + (Number.isSafeInteger(g.timestamp) ? " (" + utc(g.timestamp) + ")" : "") + "." : ""));
   }
   $("mkAssetNotes").replaceChildren(...notes.map((t) => el("li", "", t)));
   const msg = $("mkAssetMsg");
@@ -766,13 +862,23 @@ function drawChart() {
     ". Each point is one round as the feed reports it" + (h.partial ? "; the feed's present phase began " + utc(pts[0].t) + ", so the line starts there" : "") + ".";
 }
 
+/// A FEED READ THAT FAILED IS ASKED AGAIN, a few times and further apart: a
+/// refused call, or a feed answering nothing it can price (prices.js
+/// usableFeed), is not that feed's answer, and a good answer later puts the
+/// figure back without a reload. Meanwhile the figure is "—" and says why.
+const RETRY_MS = [5000, 15000, 45000];
+function asked(read, keep, attempt = 0) {
+  read().then((x) => x, () => ({ error: true })).then((x) => {
+    keep(x);
+    if (x && x.error && attempt < RETRY_MS.length) setTimeout(() => asked(read, keep, attempt + 1), RETRY_MS[attempt]);
+  });
+}
 function loadHistory(a, days) {
   const key = a.token + "|" + days;
   if (S.hist.has(key)) return;
   S.hist.set(key, undefined);
-  P.feedHistory({ call, quote: a.token, from: S.now - days * DAY, points: CHART_POINTS })
-    .then((h) => h, () => ({ error: true }))
-    .then((h) => { S.hist.set(key, h); if (S.asset === a && S.days === days) drawChart(); });
+  asked(() => P.feedHistory({ call, quote: a.token, from: S.now - days * DAY, points: CHART_POINTS }),
+    (h) => { S.hist.set(key, h); if (S.asset === a && S.days === days) drawChart(); });
 }
 
 // ---------------------------------------------------------------------- start
@@ -845,13 +951,10 @@ async function boot() {
 
   const mine = S.asset ? [S.asset] : S.assets;
   for (const a of mine) {
-    P.feedChange({ call, quote: a.token, seconds: DAY, now: S.now })
-      .then((f) => f, () => ({ error: true }))
-      .then((f) => { S.feeds.set(a.token, f); redraw(); });
+    asked(() => P.feedChange({ call, quote: a.token, seconds: DAY, now: S.now }), (f) => { S.feeds.set(a.token, f); redraw(); });
     if (!S.asset) {
-      P.feedHistory({ call, quote: a.token, from: S.now - 7 * DAY, points: SPARK_POINTS })
-        .then((h) => h, () => ({ error: true }))
-        .then((h) => { S.sparks.set(a.token, h); redraw(); });
+      asked(() => P.feedHistory({ call, quote: a.token, from: S.now - 7 * DAY, points: SPARK_POINTS }),
+        (h) => { S.sparks.set(a.token, h); redraw(); });
     }
   }
   if (S.asset) loadHistory(S.asset, S.days);
@@ -865,7 +968,17 @@ window.CurbMarkets = {
   get chart() { return S.chart; },
   get now() { return S.now; },
   get assets() { return S.assets; },
-  poolQuote, decodeLaunchPage,
+  // EACH LAUNCH AS THIS VISIT READ IT, with a graduated one's locked quote.
+  get launches() {
+    if (!S.chain || S.chain.error) return null;
+    return S.chain.rows.map((v) => {
+      const q = v.status === STATUS.GRADUATED ? poolQuote(v) : null;
+      return { token: v.token, quote: v.quote, status: v.status, real: v.realQuoteReserve.toString(), locked: q === null ? null : q.toString() };
+    });
+  },
+  liquidityOf: (symbol) => { const a = S.assets.find((x) => x.symbol === symbol); const c = a && onChain(a); return c && c.liq !== null ? c.liq.toString() : null; },
+  volumeOf: (symbol) => { const a = S.assets.find((x) => x.symbol === symbol); const v = a ? volumeOf(a) : null; return v === null ? null : v.toString(); },
+  poolQuote, decodeLaunchPage, sqrtAtTick, amountsFor,
 };
 
 boot().catch((e) => {

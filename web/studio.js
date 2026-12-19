@@ -40,10 +40,17 @@ const SEL = {
   creatorTaxBps: sig("creatorTaxBps()"),
   l1FeeUpperBound: sig("getL1FeeUpperBound(uint256)"),
 };
-/// WHAT A TRADE PAYS THE NETWORK, ROUGHLY: the gas a buy or a sale through
-/// the site takes, the router's swap included, at the endpoint's gas price
-/// now, plus Base's L1 data fee for a transaction of this size - an upper
-/// bound, from Base's own GasPriceOracle predeploy.
+/// WHAT A TRADE PAYS THE NETWORK, AT MOST ABOUT: a buy or a sale made straight
+/// on the curve with the asset itself - measured at 172,991 gas for a buy on the
+/// e2e fork, and held under TRADE_GAS by studio.spec for a real buy and sale -
+/// at the endpoint's gas price now, plus Base's L1 data fee for a transaction
+/// of TRADE_TX_BYTES, an upper bound from Base's own GasPriceOracle predeploy
+/// (getL1FeeUpperBound takes the unsigned transaction's size). Such a call is
+/// 100 bytes and the builder code 29 more, and the rest of a type-2
+/// transaction at most 116: studio.spec holds a real one under this size. AN
+/// APPROVAL, WRAPPING ETHER OR THE ROUTER'S ROUTE IS NOT IN IT - each is a
+/// transaction of its own, and a two-hop route is longer than this - and the
+/// note under the table says so.
 const TRADE_GAS = 300000n;
 const TRADE_TX_BYTES = 400n;
 const GAS_ORACLE = "0x420000000000000000000000000000000000000F";
@@ -144,19 +151,33 @@ function cell(main, sub, cls) {
 
 /// DOLLARS PER WHOLE UNIT OF `quote`, kept a minute per endpoint and asset;
 /// null while unread or when the asset has no feed that names itself. A read
-/// that lands draws the studio again.
+/// that lands draws the studio again. A read that FAILED (usdPerQuote's
+/// `failed`: a refused call, or a feed that answered nothing it can price) is
+/// not an answer: no dollar figure is drawn from it, and it is asked again in
+/// a few seconds, so a good answer puts the figures back without a reload.
+const USD_FRESH_MS = 60_000;
+const USD_RETRY_MS = 5_000;
 const usd = new Map();
 function usdPer(quote, decimals) {
   if (!quote) return null;
   const key = endpoint() + "|" + String(quote).toLowerCase();
   const hit = usd.get(key);
-  if (hit && (hit.asking || Date.now() - hit.at < 60_000)) return hit.per;
-  const entry = { per: hit ? hit.per : null, at: Date.now(), asking: true, src: hit ? hit.src : "" };
+  if (hit && (hit.asking || Date.now() < hit.next)) return hit.per;
+  const entry = { per: hit ? hit.per : null, next: Infinity, asking: true, src: hit ? hit.src : "", failed: false };
   usd.set(key, entry);
   P.usdPerQuote({ call, quote, decimals })
-    .then((r) => { entry.per = r && r.per > 0 ? r.per : null; entry.src = (r && r.src) || ""; })
-    .catch(() => { entry.per = null; })
-    .finally(() => { entry.asking = false; entry.at = Date.now(); render(); });
+    .then((r) => {
+      entry.per = r && r.per > 0 ? r.per : null;
+      entry.src = entry.per === null ? "" : (r && r.src) || "";
+      entry.failed = !!(r && r.failed);
+    })
+    .catch(() => { entry.per = null; entry.src = ""; entry.failed = true; })
+    .finally(() => {
+      entry.asking = false;
+      entry.next = Date.now() + (entry.failed ? USD_RETRY_MS : USD_FRESH_MS);
+      if (entry.failed) setTimeout(render, USD_RETRY_MS + 50);
+      render();
+    });
   return entry.per;
 }
 
@@ -297,14 +318,23 @@ function firstCurve(c) {
 /// ONE SIZE: a buy of `raw` of the asset on that curve (app.js quoteBuy, the
 /// curve contract's own arithmetic) and, unless it filled the curve, the
 /// tokens sold straight back on the reserves the buy left (quoteSell).
+///
+/// A BUY THAT TAKES THE LAST SELLABLE TOKEN FILLS THE CURVE, CLAMPED OR NOT.
+/// It was "full" only when quoteBuy clamped it, so a buy that came out at
+/// exactly what was left was offered a sale back the curve refuses: with
+/// nothing left to sell it is readyToGraduate, and sell() reverts
+/// CurveGraduated (PonsV2BondingCurve; Codex, Sprint 2 review).
 function sampleTrade(at, raw) {
   if (at.sellable <= 0n) return null;
   const q = App.quoteBuy(raw, at.r, at.fees, at.sellable);
   if (!q || q.unpriceable || q.out <= 0n) return null;
-  const full = q.clamped;
-  const back = full ? null : App.quoteSell(q.out, { quote: at.r.quote + q.net, token: at.r.token - q.out }, at.fees);
-  return { ...q, full, back };
+  const full = q.clamped || q.out >= at.sellable;
+  const after = { quote: at.r.quote + q.net, token: at.r.token - q.out };
+  const back = full ? null : App.quoteSell(q.out, after, at.fees);
+  return { ...q, full, back, after };
 }
+/// The gas a buy or a sale straight on the curve is priced at, in words.
+const GAS_WORDS = "300,000 gas at the gas price now, plus Base's L1 data fee for a " + TRADE_TX_BYTES + "-byte transaction";
 function renderTrades() {
   const out = $("tradesOut"), note = $("tradesNote");
   if (!out) return;
@@ -316,16 +346,18 @@ function renderTrades() {
   const per = usdPer(c.quote, c.quoteDecimals);
   const sym = display(c.quoteSym);
   if (per === null) {
-    say(usd.get(endpoint() + "|" + String(c.quote).toLowerCase())?.asking
-      ? "Reading " + sym + "'s dollar price…"
-      : "No dollar price of " + sym + " could be read, so the sizes cannot be set in dollars.");
+    const e = usd.get(endpoint() + "|" + String(c.quote).toLowerCase());
+    say(e && e.asking ? "Reading " + sym + "'s dollar price…"
+      : e && e.failed ? sym + "'s dollar price could not be read just now; asking again in a few seconds."
+        : "No dollar price of " + sym + " could be read, so the sizes cannot be set in dollars.");
     return;
   }
   const at = firstCurve(c);
   if (!at) { say("Priced once the curve's terms are read."); return; }
   if (at.error) { say("Priced once the first-buy amount is a valid number."); return; }
   const ticker = ($("nSymbol").value || "").trim() || "tokens";
-  const rows = [];
+  const buys = [], sells = [];
+  const dollars = (raw) => money(toFloat(raw, c.quoteDecimals) * per);
   for (const size of SIZES) {
     const text = sixFigures(size / per);
     let raw;
@@ -333,47 +365,78 @@ function renderTrades() {
     const t = raw > 0n ? sampleTrade(at, raw) : null;
     const tr = document.createElement("tr");
     tr.dataset.size = String(size);
-    if (!t) { tr.append(cell("$" + size.toLocaleString("en-US"), text + " " + sym), cell("—"), cell("—"), cell("—"), cell("—"), cell("—"), cell("—")); rows.push(tr); continue; }
+    const sr = document.createElement("tr");
+    sr.dataset.sellSize = String(size);
+    const label = "$" + size.toLocaleString("en-US");
+    if (!t) {
+      tr.append(cell(label, text + " " + sym), cell("—"), cell("—"), cell("—"), cell("—"));
+      sr.append(cell("—", "the " + label + " buy"), cell("—"), cell("—"), cell("—"), cell("—"), cell("—"));
+      buys.push(tr); sells.push(sr);
+      continue;
+    }
     tr.dataset.quoteRaw = raw.toString();
     tr.dataset.spentRaw = t.spent.toString();
     tr.dataset.tokensRaw = t.out.toString();
+    if (t.full) tr.dataset.full = "true";
     if (t.back) tr.dataset.backRaw = t.back.out.toString();
     const spentUsd = toFloat(t.spent, c.quoteDecimals) * per;
-    const avg = spentUsd / toFloat(t.out, 18);
     // THE SWAP CARD'S IMPACT (app.js curveImpact): the tokens the net amount
     // would buy at the curve's price now, against what it pays out.
     const imp = App.curveImpact({ side: "buy", q: t, reserves: at.r });
-    const feeUsd = toFloat(t.fee + t.tax, c.quoteDecimals) * per;
     const shareOf = Number((t.out * 1000000n) / c.supply) / 10000;
     tr.append(
-      cell("$" + size.toLocaleString("en-US"), text + " " + sym),
+      cell(label, text + " " + sym),
       cell(tokens(t.out) + " $" + ticker, t.full
         ? "fills the curve: spends " + sixFigures(toFloat(t.spent, c.quoteDecimals)) + " " + sym + ", refunds the rest"
         : shareOf.toFixed(2) + "% of supply"),
-      cell(unitPrice(avg)),
+      cell(unitPrice(spentUsd / toFloat(t.out, 18))),
       cell(imp && imp.bps !== null ? App.impactText(imp.bps) : "—",
         imp && imp.after >= 1.5 ? "price then " + (imp.after >= 10 ? Math.round(imp.after) : imp.after.toFixed(1)) + "×" : ""),
-      cell(money(feeUsd)),
-      t.back ? cell(money(toFloat(t.back.out, c.quoteDecimals) * per), "after " + money(toFloat(t.back.fee + t.back.tax, c.quoteDecimals) * per) + " fee")
-        : cell("—", "waits to graduate"),
-      t.back ? cell(signedPct(Number((t.back.out * 1000000n) / t.spent) / 1000000 - 1), "", "bad") : cell("—"),
+      cell(dollars(t.fee + t.tax)),
     );
-    rows.push(tr);
+    // THE SALE OF WHAT IT BOUGHT, ON THE RESERVES THE BUY LEFT: what it pays,
+    // per token, its own impact (the tokens at the curve's price then, against
+    // what the sale grosses) and its own fee - the same four a buy shows.
+    if (t.back) {
+      const simp = App.curveImpact({ side: "sell", q: t.back, amount: t.out, reserves: t.after });
+      sr.append(
+        cell(tokens(t.out) + " $" + ticker, "the " + label + " buy"),
+        cell(dollars(t.back.out), sixFigures(toFloat(t.back.out, c.quoteDecimals)) + " " + sym),
+        cell(unitPrice((toFloat(t.back.out, c.quoteDecimals) * per) / toFloat(t.out, 18))),
+        cell(simp && simp.bps !== null ? App.impactText(simp.bps) : "—"),
+        cell(dollars(t.back.fee + t.back.tax)),
+        cell(signedPct(Number((t.back.out * 1000000n) / t.spent) / 1000000 - 1), "", "bad"),
+      );
+    } else {
+      sr.append(cell(tokens(t.out) + " $" + ticker, "the " + label + " buy"), cell("—", "the curve is closed"),
+        cell("—"), cell("—"), cell("—"), cell("—"));
+    }
+    buys.push(tr); sells.push(sr);
   }
-  out.replaceChildren(table(["Buy", "You get", "Avg. price", "Price impact", "Fee paid", "Sell it back", "Round trip"], rows));
+  const buyTable = table(["Buy", "You get", "Avg. price", "Price impact", "Fee paid"], buys);
+  buyTable.dataset.k = "buys";
+  const sellTable = table(["Sell it straight back", "You get", "Avg. price", "Price impact", "Fee paid", "Round trip"], sells);
+  sellTable.dataset.k = "sells";
+  out.replaceChildren(buyTable, sellTable);
   out.hidden = false;
   const s = usd.get(endpoint() + "|" + String(c.quote).toLowerCase());
   const gasWei = gasPerTrade();
   const perEth = usdPer(WETH, 18);
   const gasUsd = gasWei !== null && perEth !== null ? toFloat(gasWei, 18) * perEth : null;
   out.dataset.gasWei = gasWei === null ? "" : gasWei.toString();
+  // WHAT THE GAS FIGURE COVERS, SAID: one buy or one sale made straight on
+  // the curve with the asset itself. Not an approval before it, not wrapping
+  // ether, not the router's route through another asset - each of those is a
+  // transaction of its own size, and a two-hop route alone is longer than the
+  // size priced here (Codex, Sprint 2 review).
   note.textContent = (at.dev ? "After your own first buy. " : "") +
     "In dollars by " + ((s && s.src) || sym + "'s price") + ". The fee is the launch's trade fee, taken on the " +
-    "way in and again on the way out; the price impact is the curve's. A curve others have bought on already costs more " +
+    "way in and again on the way out; each price impact is the curve's. A curve others have bought on already costs more " +
     "per token. " + (gasUsd !== null
-      ? "Network gas is on top: about " + money(gasUsd) + " a trade at the gas price now (about 300,000 gas and Base's L1 data fee)."
-      : "Network gas is on top and not counted here.") + (rows.some((r) => !r.dataset.backRaw && r.dataset.tokensRaw)
-    ? " A buy that fills the curve cannot be sold back on it: the launch then waits to graduate into its pool." : "");
+      ? "Network gas is on top: up to about " + money(gasUsd) + " a trade for a buy or a sale made straight on the curve with " +
+        sym + " itself (" + GAS_WORDS + "). An approval, wrapping ETH or a trade routed through another asset costs more."
+      : "Network gas is on top and not counted here.") + (buys.some((r) => r.dataset.full)
+    ? " A buy that fills the curve cannot be sold back on it: the curve closes and the launch graduates into its pool." : "");
 }
 
 // ------------------------------------------------------------- the comparison
@@ -415,8 +478,8 @@ async function readCompare() {
   }
   readCounts();
 }
-/// HOW MANY LAUNCHES EACH ASSET HAS, from stats.json - and none only where the
-/// file holds every launch the registry counts (browse.js statsWhole).
+/// HOW MANY LAUNCHES EACH ASSET HAS, from stats.json, with the registry's count
+/// to hold the file to (countOf).
 async function readCounts() {
   const site = window.CURB_SITE || {};
   const own = typeof site.rpc === "string" ? site.rpc.trim() : "";
@@ -435,17 +498,19 @@ async function readCounts() {
   } catch { cmp.stats = cmp.stats || null; }
   renderCompare();
 }
+/// AN ASSET'S LAUNCHES, ONLY FROM A FILE THAT HOLDS EVERY LAUNCH: its totals
+/// summing to its entries, and those to the registry's count. A file short of
+/// one cannot say which asset it is short on, so a count it still names may be
+/// stale - every count is "—" until the index catches up (Codex, Sprint 2
+/// review). An asset the whole file leaves out has none.
 function countOf(a) {
   const j = cmp.stats;
   if (!j) return null;
-  const has = Object.prototype.hasOwnProperty.call(j.totals, a.token);
-  const t = has ? j.totals[a.token] : { launches: 0 };
-  const n = t && Number.isSafeInteger(t.launches) && t.launches >= 0 ? t.launches : null;
-  if (n !== 0) return n;
   const entries = Object.keys(j.launches).length;
   let sum = 0;
-  for (const x of Object.values(j.totals)) { if (!x || !Number.isSafeInteger(x.launches)) return null; sum += x.launches; }
-  return sum === entries && cmp.count === entries ? 0 : null;
+  for (const x of Object.values(j.totals)) { if (!x || !Number.isSafeInteger(x.launches) || x.launches < 0) return null; sum += x.launches; }
+  if (sum !== entries || cmp.count !== entries) return null;
+  return Object.prototype.hasOwnProperty.call(j.totals, a.token) ? j.totals[a.token].launches : 0;
 }
 function renderCompare() {
   const box = $("quoteCompare"), tbl = $("cmpTable");
@@ -511,16 +576,43 @@ function renderCompare() {
 
 // ------------------------------------------------------------- the preview
 
+/// WHETHER THIS IS CURB'S OWN DEPLOYMENT ON BASE: the site's config names Base
+/// and a lens, the page reads that lens, and the endpoint answers Base's chain
+/// id. Only then does the promotional image say "on Base", and only then are a
+/// post to X and to Telegram offered - a fork's launch, or another
+/// deployment's, was drawn "Live on Base" (Codex, Sprint 2 review). The chain
+/// id is asked once per endpoint and lens; a failed ask is asked again.
+const officialAsked = new Map();
+function officialDeployment() {
+  const site = window.CURB_SITE || {};
+  const cfg = App.state.chainCfg || {};
+  const lens = String(cfg.lens || "").trim().toLowerCase();
+  const url = endpoint();
+  if (site.chainId !== 8453 || typeof site.lens !== "string" || !lens || lens !== site.lens.trim().toLowerCase() || !url) {
+    return Promise.resolve(false);
+  }
+  const key = url + "|" + lens;
+  if (!officialAsked.has(key)) {
+    officialAsked.set(key, rpcSend(url, "eth_chainId", []).then((id) => parseInt(id, 16) === 8453)
+      .catch(() => { officialAsked.delete(key); return false; }));
+  }
+  return officialAsked.get(key);
+}
+
 /// What the promotional image says about the launch in the form.
 function formFacts() {
   const c = App.state.ctx;
   const bps = taxNow();
+  const kind = c ? cmpKind(c.quote) : "";
   return {
     ticker: ($("nSymbol").value || "").trim(),
     name: ($("nName").value || "").trim(),
     paired: c && c.quoteSym ? display(c.quoteSym) : "",
     quote: c ? String(c.quote || "").toLowerCase() : "",
-    stock: !!c && cmpKind(c.quote) === "stock",
+    // THE ASSET'S KIND AS deployment.json SAYS IT - null while that list is
+    // unread, and the image then says what a launch token is not, of any
+    // asset. It was false, and a stock pair's image lost its warning.
+    stock: kind === "stock" ? true : kind === "coin" ? false : null,
     taxBps: bps === null ? null : Number(bps),
     holders: App.shareWanted(),
     image: App.image || "",
@@ -531,6 +623,22 @@ function cmpKind(quote) {
   return a ? a.kind : "";
 }
 
+/// THE PAGE AS IT WILL OPEN, which is after the creator's first buy when the
+/// form has one: the launch makes it in its own transaction
+/// (CurbLaunchFactory.launch), so the token's page never shows the curve
+/// without it. It showed the opening reserves, 0% and no trades whatever the
+/// first buy was (Codex, Sprint 2 review). The reserves are firstCurve's - the
+/// sample trades' starting point - and the raise is the buy's net, what the
+/// curve's real reserve holds after its fee and tax.
+///   { quote, token, real, trades, dev } in raw units, or null when the
+///   curve's terms are not read; { error } when the first buy is not a number.
+function openingState(c) {
+  if (!c || !c.supply || !c.phantomQuote || !c.threshold) return null;
+  const at = firstCurve(c);
+  if (!at) return null;
+  if (at.error) return { error: at.error };
+  return { quote: at.r.quote, token: at.r.token, real: at.dev ? at.dev.net : 0n, trades: at.dev ? 1 : 0, dev: at.dev };
+}
 function previewBody(f) {
   const c = App.state.ctx;
   const body = $("pvBody");
@@ -564,43 +672,80 @@ function previewBody(f) {
   }
   if (links.childNodes.length) { links.style.marginTop = "12px"; card.append(links); }
   const per = c ? usdPer(c.quote, c.quoteDecimals) : null;
-  const startUsd = c && c.phantomQuote && per !== null ? toFloat(c.phantomQuote, c.quoteDecimals) * per : null;
-  const priceUsd = startUsd !== null && c.supply ? startUsd / toFloat(c.supply, 18) : null;
+  const open = openingState(c);
+  const known = open && !open.error;
+  if (known) {
+    card.dataset.quoteReserve = open.quote.toString();
+    card.dataset.tokenReserve = open.token.toString();
+    card.dataset.real = open.real.toString();
+  }
+  // A WHOLE TOKEN'S PRICE IN THE ASSET, then in dollars; the market cap is the
+  // whole supply at it, as the token page reckons one.
+  const unit = known ? toFloat(open.quote, c.quoteDecimals) / toFloat(open.token, 18) : null;
+  const priceUsd = unit !== null && per !== null ? unit * per : null;
+  const mcapUsd = priceUsd !== null ? priceUsd * toFloat(c.supply, 18) : null;
   const stats = el("div", "tvStats");
   stats.style.marginTop = "14px";
   const stat = (label, v, k) => { const d = el("div"); d.append(el("span", "", label)); const b = el("b", "", v); if (k) b.dataset.k = k; d.append(b); stats.append(d); };
   stat("Price", unitPrice(priceUsd), "price");
-  stat("Market cap", startUsd !== null ? money(startUsd) : "—", "mcap");
-  stat("To graduation", "0.0%");
-  stat("Trades", "0");
+  stat("Market cap", mcapUsd !== null ? money(mcapUsd) : "—", "mcap");
+  stat("To graduation", known ? (Number((open.real * 10000n) / c.threshold) / 100).toFixed(1) + "%" : "—", "progress");
+  stat("Trades", known ? String(open.trades) : "—", "trades");
   card.append(stats);
+  if (open && open.error) card.append(el("p", "tvDesc", "The first-buy amount is not a number yet, so the figures wait for it."));
+  if (known && open.dev) {
+    const sym = display(c.quoteSym);
+    card.append(el("p", "tvDesc", "After your own first buy: " + sixFigures(toFloat(open.dev.spent, c.quoteDecimals)) + " " + sym +
+      " for " + (Number(open.dev.shareBps) / 100).toFixed(2) + "% of the supply, made in the launch's own transaction."));
+  }
   const platform = App.platformShareBps();
   const line = f.taxBps === null || platform === null ? "" : "Trade fee " + App.fmtBps(f.taxBps) + " · " +
     App.fmtBps(f.taxBps - Number(platform)) + (f.holders ? " paid to holders" : " to the creator");
   if (line) card.append(el("p", "tvDesc", line));
-  if (f.holders) card.append(el("p", "pvShare", "Holders earn the creator tax, paid about hourly."));
+  if (f.holders) card.append(el("p", "pvShare", "Holders receive the creator share, paid about hourly."));
   body.append(card);
 }
 
 let promoNow = null;
-async function drawPromo(f, live, url, links = true) {
-  const box = $("pvCanvas");
-  box.replaceChildren(el("p", "fhint", "Drawing…"));
-  const mine = (drawPromo.seq = (drawPromo.seq || 0) + 1);
+/// NOTHING OLD STAYS OFFERED WHILE A NEW IMAGE IS DRAWN: the download, the X
+/// link and the Telegram link go until it is done, so neither the last image
+/// nor the last post's words can be taken for the new one (Codex, Sprint 2
+/// review). Returns the drawing's number; a newer one makes an older one stop.
+function promoReset() {
+  promoNow = null;
+  drawPromo.seq = (drawPromo.seq || 0) + 1;
+  $("pvCanvas").replaceChildren(el("p", "fhint", "Drawing…"));
+  if ($("pvDownload")) $("pvDownload").disabled = true;
+  for (const id of ["pvX", "pvTg"]) {
+    const a = $(id);
+    if (a) { a.hidden = true; a.removeAttribute("href"); }
+  }
+  return drawPromo.seq;
+}
+/// A TICKER AS A POST MAY CARRY IT: letters and digits only, as token.js
+/// shareSymbol allows - anything else is left out of the words, not put in.
+const plain = (s) => (typeof s === "string" && /^[A-Za-z0-9]{1,20}$/.test(s) ? s : "");
+async function drawPromo(f, live, url, mine, links = true) {
+  const official = await officialDeployment();
+  if (mine !== drawPromo.seq) return;
   const { canvas, lines } = await Promo.banner({ ticker: f.ticker || "TICKER", name: f.name, paired: f.paired || "—", stock: f.stock,
-    taxBps: f.taxBps, holders: f.holders, image: f.image, live });
+    taxBps: f.taxBps, holders: f.holders, image: f.image, live, official, graduated: !!f.graduated });
   if (mine !== drawPromo.seq) return;
   canvas.dataset.lines = JSON.stringify(lines);
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", lines.join(" · "));
-  box.replaceChildren(canvas);
+  $("pvCanvas").replaceChildren(canvas);
   promoNow = { canvas, ticker: f.ticker || "token" };
-  const text = (live ? "$" + f.ticker + " is live on Curb" : "Launching $" + f.ticker + " on Curb") +
-    (f.paired ? ", paired with " + f.paired : "") + (f.holders ? ". Holders earn the tax." : ".");
+  if ($("pvDownload")) $("pvDownload").disabled = false;
+  // A POST ONLY FROM CURB'S OWN DEPLOYMENT ON BASE, in words the image agrees with.
+  if (!official || !links) return;
+  const t = plain(f.ticker), pair = plain(f.paired);
+  const text = (live ? (t ? "$" + t + " is live on Curb" : "Live on Curb") : (t ? "Launching $" + t + " on Curb" : "Launching on Curb")) +
+    (pair ? ", paired with " + pair : "") + (f.holders ? ". Holders receive the creator share." : ".");
   const s = Promo.shareLinks(text, url);
   $("pvX").href = s.x;
   $("pvTg").href = s.telegram;
-  $("pvX").hidden = $("pvTg").hidden = !links;
+  $("pvX").hidden = $("pvTg").hidden = false;
 }
 
 function openPreview() {
@@ -613,22 +758,22 @@ function openPreview() {
   previewBody(f);
   // BEFORE A LAUNCH THE POST LINKS TO THE SITE, NOT TO THE DRAFT: a draft link
   // posted in public lets anyone launch the name first.
-  drawPromo(f, false, SITE_URL);
+  drawPromo(f, false, SITE_URL, promoReset());
   if (!d.open) d.showModal();
 }
 
 /// THE PROMOTIONAL IMAGE FOR A LAUNCHED TOKEN, from its own page (token.js):
-/// the same dialog with the image alone, "Live on Base", linking to the page.
-/// The X and Telegram links only on Base itself: a fork's launch has no page
-/// at curbfun.xyz to link to.
-/// @param o  { token, ticker, name, paired, quote, curve, holders, image, onBase }
+/// the same dialog with the image alone, linking to the page. "Live on Base"
+/// and the X and Telegram links only on Curb's own deployment on Base
+/// (officialDeployment): a fork's launch has no page at curbfun.xyz to link to.
+/// @param o  { token, ticker, name, paired, quote, curve, holders, image, onBase, graduated }
 async function promoForToken(o) {
   const d = $("pvDialog");
   if (!d) return;
   $("pvTitle").textContent = "Promo image";
   $("pvSub").textContent = "$" + o.ticker + " on Curb";
   $("pvBody").hidden = true;
-  $("pvCanvas").replaceChildren(el("p", "fhint", "Drawing…"));
+  const mine = promoReset();
   if (!d.open) d.showModal();
   // THE TAX FROM THE CURVE ITSELF, which keeps it after graduation; the pool's
   // hook charges the same rate (FeeHook, written once from the registry).
@@ -638,8 +783,10 @@ async function promoForToken(o) {
     if (word0(fee) !== null && word0(tax) !== null) taxBps = Number(word0(fee) + word0(tax));
   } catch { taxBps = null; }
   const assets = await loadAssets();
+  if (mine !== drawPromo.seq) return;
   const a = assets.find((x) => x.token === String(o.quote || "").toLowerCase());
-  drawPromo({ ...o, stock: !!a && a.kind === "stock", taxBps }, true, SITE_URL + "/token/" + String(o.token).toLowerCase(), !!o.onBase);
+  drawPromo({ ...o, stock: a ? a.kind === "stock" : null, taxBps, graduated: !!o.graduated }, true,
+    SITE_URL + "/token/" + String(o.token).toLowerCase(), mine, !!o.onBase);
 }
 
 // ---------------------------------------------------------------------- start
@@ -676,7 +823,8 @@ function init() {
   render();
 }
 
-window.CurbStudio = { render, openPreview, promoForToken, firstCurve, sampleTrade, get compare() { return cmp; } };
+window.CurbStudio = { render, openPreview, promoForToken, firstCurve, sampleTrade, openingState, officialDeployment,
+  get compare() { return cmp; } };
 init();
 
 })();

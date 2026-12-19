@@ -2178,19 +2178,40 @@ function byAsset(rows) {
 // ------------------------------------------------------------- the highlights
 //
 // FOUR SHELVES ABOVE THE LIST, each drawn only when it has a launch on it, and
-// each saying what puts a launch there:
-//   Trending            a trade in the last 24 hours (its block's time, by the
-//                       chain's clock), the most traders first
+// each saying what puts a launch there - and named for what is measured, no
+// more (Codex, Sprint 2 review):
+//   Traded today        a trade in the last 24 hours (its block's time, by the
+//                       chain's clock), the latest trade first. It was
+//                       "Trending", ranked by the index's traders - every
+//                       address that ever met the curve, the pool's swappers
+//                       not among them - which says nothing about today.
 //   Near graduation     still selling and at least half its curve raised, the
-//                       closest first
-//   Recently graduated  graduated, the newest launches first
+//                       closest first, by the raise the lens reads now
+//   Graduated           graduated, the newest LAUNCHES first. It was "Recently
+//                       graduated", but nothing read here dates a graduation.
 //   Community rewards   paid its holders, the most in dollars first
 // Chosen from stats.json - every launch the history index has read, not only
 // the ones loaded below - and every one shown read from the lens now: its
 // status and its raise are the chain's at this visit, not the index's. Only on
 // the site's own endpoint and chain (readStats). Hidden launches are left out
 // as the list leaves them out. Display only.
-const HL = { MAX: 4, NEAR_PCT: 50, DAY: 86400, RECENT: 40, PER_SHELF: 12 };
+const HL = { MAX: 4, NEAR_PCT: 50, DAY: 86400, RECENT: 40, PER_SHELF: 12, NEAR_READ: 96 };
+
+/// THE LAUNCHES THAT MAY BE NEAR GRADUATION, from the file: still selling, on
+/// an asset with a known threshold, and with a curve volume of at least half of
+/// it - a curve's volume counts every buy's whole spend, so a launch under that
+/// cannot be half raised. Ranked by volume OVER THRESHOLD, which has no units:
+/// ranking by the raw volume set a launch on a 6-decimal asset under every
+/// 18-decimal one and cut it before its raise was ever read (Codex, Sprint 2
+/// review). At most NEAR_READ go on to the lens, which decides.
+function nearCandidates(list, threshold) {
+  const whole = (x) => typeof x === "string" && /^(0|[1-9][0-9]{0,77})$/.test(x);
+  const thr = (x) => threshold.get(String(x.e.quote).toLowerCase());
+  return list.filter((x) => x.e.status === "selling" && whole(x.e.curveVolume) && thr(x) > 0n &&
+    BigInt(x.e.curveVolume) * 100n >= thr(x) * BigInt(HL.NEAR_PCT))
+    .sort((a, b) => { const l = BigInt(b.e.curveVolume) * thr(a), r = BigInt(a.e.curveVolume) * thr(b); return l > r ? 1 : l < r ? -1 : 0; })
+    .slice(0, HL.NEAR_READ);
+}
 const hl = { read: null, shelves: null };
 function readHighlights() {
   if (!hl.read) {
@@ -2214,14 +2235,10 @@ async function drawHighlights() {
     .map(([t, e]) => ({ token: t.toLowerCase(), e }));
   const threshold = new Map(strip.assets.filter((a) => a.threshold).map((a) => [a.token, a.threshold]));
 
-  // THE CANDIDATES, from the file. Near graduation needs at least half the
-  // threshold bought in, and a curve's volume counts every buy's whole spend,
-  // so a launch whose volume is under half of it cannot be there yet.
-  const recent = list.filter((x) => block(x.e.lastTradeBlock) && Number.isSafeInteger(x.e.traders) && x.e.traders > 0)
+  // THE CANDIDATES, from the file (nearCandidates for the second shelf).
+  const recent = list.filter((x) => block(x.e.lastTradeBlock))
     .sort((a, b) => b.e.lastTradeBlock - a.e.lastTradeBlock).slice(0, HL.RECENT);
-  const near = list.filter((x) => x.e.status === "selling" && whole(x.e.curveVolume) && threshold.has(x.e.quote.toLowerCase()) &&
-    BigInt(x.e.curveVolume) * 100n >= threshold.get(x.e.quote.toLowerCase()) * BigInt(HL.NEAR_PCT))
-    .sort((a, b) => (BigInt(b.e.curveVolume) > BigInt(a.e.curveVolume) ? 1 : -1)).slice(0, HL.PER_SHELF * 2);
+  const near = nearCandidates(list, threshold);
   const grad = list.filter((x) => x.e.status === "graduated")
     .sort((a, b) => (b.e.firstTradeBlock || 0) - (a.e.firstTradeBlock || 0)).slice(0, HL.PER_SHELF * 4);
   const paidOut = list.filter((x) => x.e.holderSharing && typeof x.e.holderSharing === "object" &&
@@ -2280,9 +2297,8 @@ async function drawHighlights() {
 
   hl.shelves = {
     trending: pick(trending).filter((v) => v.status === 1 || v.status === 3)
-      .sort((a, b) => b.entry.traders - a.entry.traders || b.entry.lastTradeBlock - a.entry.lastTradeBlock)
-      .slice(0, HL.MAX).map((v) => ({ v, figure: v.entry.traders + (v.entry.traders === 1 ? " trader" : " traders"),
-        sub: ago(tsOf.get(v.entry.lastTradeBlock)) ? "last trade " + ago(tsOf.get(v.entry.lastTradeBlock)) : "" })),
+      .sort((a, b) => b.entry.lastTradeBlock - a.entry.lastTradeBlock)
+      .slice(0, HL.MAX).map((v) => ({ v, figure: ago(tsOf.get(v.entry.lastTradeBlock)) || "Today", sub: "last trade" })),
     near: pick(near).filter((v) => v.status === 1 && progressOf(v) >= HL.NEAR_PCT)
       .sort((a, b) => progressOf(b) - progressOf(a)).slice(0, HL.MAX)
       .map((v) => ({ v, figure: progressOf(v).toFixed(1) + "%", sub: "to graduation", bar: progressOf(v) })),
@@ -2296,9 +2312,9 @@ async function drawHighlights() {
   drawShelves();
 }
 const SHELF_WORDS = {
-  trending: ["Trending", "Traded in the last 24 hours, the most traders first."],
+  trending: ["Traded today", "Traded in the last 24 hours, the latest trade first."],
   near: ["Near graduation", "Still on the curve, at least half of it raised."],
-  graduated: ["Recently graduated", "Now trading in a locked pool, the newest launches first."],
+  graduated: ["Graduated", "Now trading in a locked pool, the newest launches first."],
   rewards: ["Community rewards", "Paid their holders the creator tax, the most first."],
 };
 function drawShelves() {
@@ -3020,7 +3036,9 @@ function drawHeroLine(svg, v, now) {
 // promise.
 window.CurbBrowse = { quoteMetaFor, logError, decodeLaunchPage, get rpc() { return state.rpc; }, get lens() { return state.lens; },
   // "Just bought"'s window as learnt, for the test of its refused range.
-  get buyWindow() { return buys.window; } };
+  get buyWindow() { return buys.window; },
+  // The second shelf's choice, for its test with assets of other decimals.
+  nearCandidates };
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
 else boot();

@@ -5,10 +5,12 @@
 // price against the feed's latestRoundData, the change against the two rounds
 // it names (and that the first is the round in force a day before the chain's
 // clock), the counts against the registry's own LaunchRegistered records, the
-// liquidity against each curve's reserve and each pool's state read here, and
-// every point of the chart against getRoundData. The volume is held against a
-// stats.json served here in the shape the index writes, and against one short
-// of a launch, where an asset the file leaves out must say "—", never "$0".
+// liquidity against each curve's reserve and each locked graduation position
+// TAKEN OUT on the fork in a reverted snapshot (v4-lock.js), and every point of
+// the chart against getRoundData. The volume is held against a stats.json
+// served here in the shape the index writes, and against one short of a
+// launch, where the asset it is short on must say "—" - never its stale figure,
+// never "$0" - and every other asset keeps its own.
 const { test, expect } = require("@playwright/test");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -19,6 +21,7 @@ const APP = STATE.app;
 require("../keccak.js");
 const { keccak256 } = globalThis.CurbKeccak;
 const D = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "agents", "deployment.json"), "utf8"));
+const V4 = require("./v4-lock.js");
 
 let rpcId = 0;
 async function rpcRaw(method, params) {
@@ -39,11 +42,9 @@ const SEL = {
   decimals: "0x313ce567",        // decimals()
   latestRoundData: "0xfeaf968c", // latestRoundData()
   getRoundData: "0x9a6fc8f5",    // getRoundData(uint80)
-  getSlot0: "0xc815641c",        // getSlot0(bytes32)
-  getLiquidity: "0xfa6793d5",    // getLiquidity(bytes32)
+  graduator: "0x" + keccak256("0x" + Buffer.from("graduator()").toString("hex")).slice(2, 10),
 };
 const TOPIC_REGISTERED = "0x9fd8d418cff1010152155e55a312f5c2bbc5ce471864e9320174e12587793f0a";
-const STATE_VIEW = "0xa3c0c9b65bad0b08107aa264b0f3db444b867a71";
 const DAY = 86400;
 
 // THE PAGE'S FORMATS, written out again here: a change to how the page rounds
@@ -77,8 +78,11 @@ async function latestOf(feed) {
 }
 
 /// THE REGISTRY, READ HERE: every launch with its record, by its own
-/// LaunchRegistered log, and each graduated one's pool.
+/// LaunchRegistered log, and what each graduated one's locked position pays
+/// out of its asset when it is taken out (v4-lock.js).
 async function registryNow() {
+  const v4 = V4(rpcRaw);
+  const graduator = "0x" + (await rawCall(APP.lens, SEL.graduator)).slice(26);
   const registry = "0x" + (await rawCall(APP.lens, SEL.registry)).slice(26);
   const meta = await rpcRaw("anvil_metadata", []).catch(() => null);
   const from = meta && meta.forkedNetwork ? Number(meta.forkedNetwork.forkBlockNumber) + 1 : 0;
@@ -93,9 +97,8 @@ async function registryNow() {
     const v = { token, status: Number(w(0)), quote: "0x" + h.slice(2 * 64 + 24, 3 * 64), realQuoteReserve: w(6),
       currency0: "0x" + h.slice(9 * 64 + 24, 10 * 64) };
     if (v.status === 3) {
-      const id = keccak256("0x" + h.slice(9 * 64, 14 * 64));
-      v.sqrt = wordsOf(await rawCall(STATE_VIEW, SEL.getSlot0 + id.slice(2)))[0];
-      v.liquidity = wordsOf(await rawCall(STATE_VIEW, SEL.getLiquidity + id.slice(2)))[0];
+      const out = await v4.lockedPrincipal(graduator, token);
+      v.locked = out.key.currency0.toLowerCase() === v.quote ? out.amount0 : out.amount1;
     }
     rows.push(v);
   }
@@ -183,13 +186,14 @@ test("the markets list every offered asset with its feed's price and change, the
     await expect(card.locator("a.mkGo"), a.symbol + ": the way to launch").toHaveText(mine.length === 0 ? "Be the first →" : "Launch on " + (a.display || a.symbol) + " →");
     await expect(card.locator("a.mkGo")).toHaveAttribute("href", "/launchpad?factory=" + a.factory);
 
-    // LIQUIDITY: each bonding curve's real reserve, plus each pool's side of the asset.
-    const Q96 = 1n << 96n;
+    // LIQUIDITY: each bonding curve's real reserve, plus what each locked
+    // graduation position pays out of the asset when it is taken out.
     let liq = 0n;
     for (const v of mine) {
-      if (v.status === 3) liq += v.sqrt === 0n || v.liquidity === 0n ? 0n : v.currency0 === v.quote ? (v.liquidity * Q96) / v.sqrt : (v.liquidity * v.sqrt) / Q96;
+      if (v.status === 3) liq += v.locked;
       else if (v.status === 1 || v.status === 2) liq += v.realQuoteReserve;
     }
+    expect(await p.evaluate((sym) => window.CurbMarkets.liquidityOf(sym), a.symbol), a.symbol + ": the liquidity, to the unit").toBe(liq.toString());
     const price = toFloat(latest.raw, dec);
     await expect(card.locator("dd[data-k=liquidity]"), a.symbol + ": the liquidity").toHaveText(usd(toFloat(liq, a.decimals) * price));
     // VOLUME: 5 whole units where the file names the asset, $0 where the whole file leaves it out.
@@ -204,9 +208,10 @@ test("the markets list every offered asset with its feed's price and change, the
   expect(p.errors, "the page threw").toEqual([]);
   await p.close();
 
-  // A FILE SHORT OF A LAUNCH DOES NOT KNOW AN ASSET IT LEAVES OUT HAS NONE: its
-  // volume is "—", never "$0"; an asset it names keeps its own. The counts are
-  // the registry's and do not change.
+  // A FILE SHORT OF A LAUNCH: the asset it is short on says "—" - its figure
+  // would be stale, and "$0" would be false - and every other asset, whose
+  // launches the file counts in full, keeps its own. The counts are the
+  // registry's and do not change.
   const lost = Object.keys(stats.launches)[0];
   const short = JSON.parse(JSON.stringify(stats));
   const lostQuote = short.launches[lost].quote;
@@ -215,15 +220,29 @@ test("the markets list every offered asset with its feed's price and change, the
   const q = await openPage(browser, "/markets", short, chainId);
   await expect.poll(() => q.locator(".mkCard dd").evaluateAll((els) => els.filter((e) => e.textContent.includes("…")).length), { timeout: 150_000 }).toBe(0);
   for (const a of offered) {
-    const named = Object.prototype.hasOwnProperty.call(short.totals, a.token.toLowerCase());
     const latest = await latestOf(a.usdFeed.address);
     const card = q.locator('.mkCard[data-asset="' + a.symbol + '"]');
-    await expect(card.locator("dd[data-k=volume]"), a.symbol + ": the volume from a short file")
-      .toHaveText(named ? usd(5 * toFloat(latest.raw, a.usdFeed.decimals)) : "—");
     const mine = reg.rows.filter((v) => v.quote === a.token.toLowerCase());
+    await expect(card.locator("dd[data-k=volume]"), a.symbol + ": the volume from a short file")
+      .toHaveText(a.token.toLowerCase() === lostQuote ? "—" : mine.length ? usd(5 * toFloat(latest.raw, a.usdFeed.decimals)) : "$0");
     await expect(card.locator("dd[data-k=launches]")).toHaveText(mine.length.toLocaleString("en-US"));
   }
+  // AND THE PAGE SAYS WHAT THE VOLUME IS: since launch, at the price now.
+  await expect(q.locator("#mkNotes")).toContainText("valued at the asset's price now rather than each trade's own");
   await q.close();
+
+  // A FILE WHOSE COUNT IS NOT THE REGISTRY'S: its totals for an asset count one
+  // launch the registry does not hold for it (another lens's, or a stale run).
+  // Its volume would add that launch's trades, so the asset says "—"; the file
+  // above lost its whole entry, which says so by another road.
+  const stale = JSON.parse(JSON.stringify(stats));
+  const staleQuote = Object.keys(stale.totals)[0];
+  stale.totals[staleQuote].launches++;
+  const sa = offered.find((a) => a.token.toLowerCase() === staleQuote);
+  const s2 = await openPage(browser, "/markets", stale, chainId);
+  await expect.poll(() => s2.locator(".mkCard dd").evaluateAll((els) => els.filter((e) => e.textContent.includes("…")).length), { timeout: 150_000 }).toBe(0);
+  await expect(s2.locator('.mkCard[data-asset="' + sa.symbol + '"] dd[data-k=volume]'), sa.symbol + ": the volume from a file that counts one launch too many").toHaveText("—");
+  await s2.close();
 });
 
 test("one asset's market opens from its own address: every point of its chart is a round of its feed, and a stock says what it is", async ({ browser }) => {
@@ -274,4 +293,123 @@ test("one asset's market opens from its own address: every point of its chart is
   const z = await openPage(browser, "/markets/zzz", statsOf(chainId, reg, head), chainId);
   await expect(z.locator("#mkAssetMsg")).toContainText("No market is called ZZZ.", { timeout: 30_000 });
   await z.close();
+});
+
+// ---------------------------------------------------------------- the feeds' answers
+//
+// THE ARITHMETIC OF A FEED'S ANSWER, held against feeds made up here, in the
+// page: a change over a whole day, one over a phase younger than the day, and
+// one over a weekend's silence, where the round in force a day ago is the
+// latest; and the answers that are no price - decimals() empty, short, two
+// words or past a uint8's use, a round at or below zero - which must give no
+// dollar figure at all, and say the read failed so it is asked again (Codex,
+// Sprint 2 review: an empty decimals() read as 0 places put ETH at $220bn).
+test("a feed's change is the round in force a day before against the latest, a phase younger than the day has none, and an answer with no usable decimals or price is no price", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const chainId = parseInt(await rpcRaw("eth_chainId", []), 16);
+  const reg = await registryNow();
+  const head = await rpcRaw("eth_getBlockByNumber", ["latest", false]);
+  const p = await openPage(browser, "/markets", statsOf(chainId, reg, head), chainId);
+  await p.waitForFunction(() => !!window.CurbPrices && !!window.CurbMeta, null, { timeout: 30_000 });
+  const out = await p.evaluate(async () => {
+    const P = window.CurbPrices, K = window.CurbKeccak;
+    const hex = (s) => Array.from(new TextEncoder().encode(s)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    const sig = (s) => K.keccak256("0x" + hex(s)).slice(0, 10);
+    const w = (v) => BigInt.asUintN(256, BigInt(v)).toString(16).padStart(64, "0");
+    const str = (s) => "0x" + w(32) + w(s.length) + hex(s).padEnd(64, "0");
+    const PH = 1n << 64n;
+    const feed = ({ rounds, decimals = "0x" + w(8) }) => async (to, data) => {
+      const s = data.slice(0, 10);
+      const r = (x) => "0x" + w(PH | BigInt(x.n)) + w(x.p) + w(x.t) + w(x.t) + w(PH | BigInt(x.n));
+      if (s === sig("description()")) return str("ETH / USD");
+      if (s === sig("decimals()")) return decimals;
+      if (s === sig("latestRoundData()")) return r(rounds[rounds.length - 1]);
+      if (s === sig("getRoundData(uint80)")) {
+        const x = rounds.find((q) => (PH | BigInt(q.n)) === BigInt("0x" + data.slice(10)));
+        if (!x) throw Object.assign(new Error("execution reverted"), { code: 3 });
+        return r(x);
+      }
+      throw new Error("an unexpected read " + s);
+    };
+    const now = 1000000, DAY = 86400;
+    const R = (n, usd, t) => ({ n, p: BigInt(usd) * 10n ** 8n, t });
+    const pick = (f) => f && { change: f.change, partial: f.partial, from: Number(f.start.id - PH), to: Number(f.now.id - PH) };
+    const change = (rounds) => P.feedChange({ call: feed({ rounds }), quote: P.WETH, seconds: DAY, now }).then(pick);
+    const res = {
+      whole: await change([R(1, 2000, now - 5 * DAY), R(2, 2100, now - 2 * DAY), R(3, 2200, now - 3600)]),
+      young: await change([R(1, 2000, now - 9000), R(2, 2200, now - 600)]),
+      quiet: await change([R(1, 2000, now - 5 * DAY), R(2, 2200, now - 3 * DAY)]),
+      bad: {},
+    };
+    const cases = { empty: { decimals: "0x" }, short: { decimals: "0x08" }, twoWords: { decimals: "0x" + w(8) + w(8) },
+      pastUint8: { decimals: "0x" + w(P.MAX_FEED_DECIMALS + 1) }, zeroPrice: { p: 0n }, negativePrice: { p: -1n } };
+    for (const [k, c] of Object.entries(cases)) {
+      const call = feed({ rounds: [{ n: 1, p: c.p === undefined ? 2200n * 10n ** 8n : c.p, t: now - 60 }], decimals: c.decimals });
+      let threw = false;
+      try { await P.feedNow(call, P.WETH); } catch { threw = true; }
+      const u = await P.usdPerQuote({ call, quote: P.WETH, decimals: 18 });
+      res.bad[k] = { threw, per: u.per, failed: u.failed };
+    }
+    const good = await P.usdPerQuote({ call: feed({ rounds: [R(1, 2200, now - 60)] }), quote: P.WETH, decimals: 18 });
+    res.good = { per: good.per, failed: good.failed };
+    return res;
+  });
+  expect(out.whole).toEqual({ change: 2200 / 2100 - 1, partial: false, from: 2, to: 3 });
+  expect(out.young.partial, "a phase that began 2.5 hours ago measured as a day").toBe(true);
+  expect(out.quiet).toEqual({ change: 0, partial: false, from: 2, to: 2 });
+  for (const [k, r] of Object.entries(out.bad)) expect(r, k).toEqual({ threw: true, per: null, failed: true });
+  expect(out.good).toEqual({ per: 2200, failed: false });
+  expect(p.errors).toEqual([]);
+  await p.close();
+});
+
+// A CARD WHOSE FEED'S PHASE IS YOUNGER THAN THE DAY SAYS NO 24-HOUR CHANGE, and
+// a feed whose first read failed is asked again: its price comes back without
+// a reload.
+test("a market whose feed began within the day shows no 24h change, and a failed feed read is asked again until it answers", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const chainId = parseInt(await rpcRaw("eth_chainId", []), 16);
+  const reg = await registryNow();
+  const head = await rpcRaw("eth_getBlockByNumber", ["latest", false]);
+  const offered = D.assets.filter((a) => !a.hidden);
+  const weth = offered.find((a) => a.symbol === "WETH");
+  const young = offered.find((a) => a.kind === "coin" && a.symbol !== "WETH");
+  const init = `
+    window.__fails = 0;
+    Object.defineProperty(window, "CurbPrices", { configurable: true, get() { return undefined; }, set(v) {
+      const real = v.feedChange;
+      v.feedChange = async (o) => {
+        const q = String(o.quote).toLowerCase();
+        if (q === ${JSON.stringify(weth.token.toLowerCase())} && window.__fails < 1) { window.__fails++; throw new Error("a refused read"); }
+        const r = await real(o);
+        return q === ${JSON.stringify(young.token.toLowerCase())} && r ? { ...r, partial: true } : r;
+      };
+      Object.defineProperty(window, "CurbPrices", { value: v, writable: true, configurable: true });
+    } });`;
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  await p.addInitScript({ content: init });
+  const config = require("./serve.js").testConfig() +
+    "\nObject.assign(window.CURB_SITE, { rpc: " + JSON.stringify(STATE.rpc) + ", lens: " + JSON.stringify(APP.lens) +
+    ", chainId: " + chainId + ", factories: " + JSON.stringify(offered.map((a) => a.factory)) + " });\n";
+  await p.route(/\/config\.js(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: config }));
+  await p.route("**/sharing/" + chainId + "/stats.json", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(statsOf(chainId, reg, head)) }));
+  await p.goto("/markets?" + new URLSearchParams({ rpc: STATE.rpc, lens: APP.lens }).toString());
+  const card = (a) => p.locator('.mkCard[data-asset="' + a.symbol + '"]');
+  // THE FAILED READ: "—" and why, then the price once it is asked again.
+  await expect(card(weth).locator("[data-k=change]")).toHaveAttribute("title", /could not be read just now/, { timeout: 60_000 });
+  await expect(card(weth).locator("[data-k=price]")).toHaveText("—");
+  const latest = await latestOf(weth.usdFeed.address);
+  await expect(card(weth).locator("[data-k=price]")).toHaveText(priceText(toFloat(latest.raw, weth.usdFeed.decimals)), { timeout: 30_000 });
+  await expect(card(weth).locator("[data-k=change]")).toHaveText(/ 24h$/);
+  expect(await p.evaluate(() => window.__fails)).toBe(1);
+  // THE YOUNG PHASE: its price, and no change called a day's.
+  const yl = await latestOf(young.usdFeed.address);
+  await expect(card(young).locator("[data-k=price]")).toHaveText(priceText(toFloat(yl.raw, young.usdFeed.decimals)), { timeout: 60_000 });
+  await expect(card(young).locator("[data-k=change]")).toHaveText("—");
+  await expect(card(young).locator("[data-k=change]")).toHaveAttribute("data-partial", "true");
+  await expect(card(young).locator("[data-k=change]")).toHaveAttribute("title", /less than a day ago/);
+  expect(errors).toEqual([]);
+  await p.close();
 });
