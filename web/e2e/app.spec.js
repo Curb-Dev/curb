@@ -3452,12 +3452,17 @@ test("the summary card lists the split first and what is locked last, and no lau
   // liquidity (round 5, N30).
   // NO LAUNCH FEE ROW: launching costs gas only.
   expect(labels).not.toContain("launch fee");
-  expect(labels.slice(0, 6)).toEqual([
+  // THE TWO DOLLAR ROWS SIT UNDER "graduation", the figure they put in
+  // dollars; they are in the card with or without a price (hidden without
+  // one, prefill.spec P16 shows them drawn).
+  expect(labels.slice(0, 8)).toEqual([
     "paired with",
     "trade fee",
     "of that, yours",
     "you claim it as",
     "graduation",
+    "starting market cap",
+    "raised to graduate",
     "liquidity",
   ]);
 
