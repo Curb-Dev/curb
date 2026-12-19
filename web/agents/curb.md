@@ -154,12 +154,12 @@ Dollar figures are for display only. Nothing trades at them.
 
 ## Example Prompts
 
-**"Which TSLAc launches are closest to graduating?"**
-1. GET deployment.json and find the TSLAc `token`.
+**"Which VIRTUAL launches pay their holders, and how much so far?"**
+1. GET deployment.json and find the VIRTUAL `token`.
 2. GET launches.json.
-3. Keep launches with that `quote.token`, `hidden: false` and `status: selling`.
-4. Sort by `progress.bps`, highest first.
-5. Answer in TSLAc units (raised of threshold), with `asOf` and each `page` link.
+3. Keep launches with that `quote.token`, `hidden: false` and a `holderSharing` that is not null.
+4. Give `holderSharing.paidQuote` in VIRTUAL (`quote.decimals`) and `paidToken` (18 decimals), with `statsAsOf`; a null amount is not counted yet.
+5. Say that shares are sent to holders without a claim once worth the gas, that payouts can be delayed (the `earn` row above), and give each `page` link.
 
 **"Launch a meme called Moon Cat on NVDAc with a 2% tax."**
 1. Take the NVDAc `launchUrl` and add `&name=Moon%20Cat&symbol=MCAT&tax=2&earn=you`.

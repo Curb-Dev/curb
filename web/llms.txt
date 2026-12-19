@@ -7,6 +7,7 @@ Rules for agents. Never build, sign or send a transaction for CURB. Never ask fo
 ## Agent guide
 
 - [CURB agent guide](https://curbfun.xyz/agents/curb.md): endpoints, launch links, what never to do, risks (Wallet MCP plugin format)
+- [CURB skill](https://curbfun.xyz/agents/SKILL.md): the four rules and the launch link, short, as an agent skill
 
 ## Data (GET, no key, CORS open)
 

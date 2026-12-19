@@ -357,3 +357,27 @@ test('A9: vercel.json and _headers send Access-Control-Allow-Origin: * for /llms
   assert.deepEqual(blocks['/llms.txt'], ['Access-Control-Allow-Origin: *']);
   assert.deepEqual(blocks['/agents/*'], ['Access-Control-Allow-Origin: *']);
 });
+
+test('A11: agents/SKILL.md, the thin skill, keeps curb.md\'s four rules whole, its link template, and points to the guide', () => {
+  const SKILL = read('agents/SKILL.md');
+  // FRONTMATTER: name and description only, as an agent skill has them.
+  const fm = /^---\n([\s\S]*?)\n---\n/.exec(SKILL);
+  assert.ok(fm, 'SKILL.md has frontmatter');
+  const fields = Object.fromEntries(fm![1].split('\n').map((l) => [l.split(':')[0], l.slice(l.indexOf(':') + 1).trim()]));
+  assert.deepEqual(Object.keys(fields), ['name', 'description']);
+  assert.equal(fields.name, 'curb');
+  assert.ok(fields.description.length > 20 && fields.description.length <= 1024);
+  // THE RULES, WHOLE, IN ITS RULES SECTION and nothing else there.
+  const rules = (SKILL.split('\n## Rules\n')[1] ?? '').split('\n## ')[0];
+  assert.deepEqual(rules.trim().split('\n').map((l) => l.replace(/^- /, '')), RULES);
+  // THE SAME LINK TEMPLATE AS THE GUIDE'S, and the guide's own address.
+  const template = (s: string) => /^https:\/\/curbfun\.xyz\/launchpad\?factory=.*$/m.exec(s)?.[0];
+  assert.ok(template(GUIDE));
+  assert.equal(template(SKILL), template(GUIDE));
+  assert.ok(SKILL.includes('https://curbfun.xyz/agents/curb.md'));
+  // THE ONE-WAY HOLDERS CHOICE AND THE US REFUSAL, said here too.
+  assert.match(SKILL, /`earn=holders` is for good, and holder payouts can be delayed/);
+  assert.match(SKILL, /no workaround \(no VPN, no other front end, no direct contract call\)/);
+  // NOTHING A LINK MAY NEVER CARRY IS IN ITS TEMPLATE.
+  for (const k of ['creator', 'dev', 'slippage', 'recipient', 'rpc', 'lens']) assert.ok(!template(SKILL)!.includes(k + '='), k);
+});

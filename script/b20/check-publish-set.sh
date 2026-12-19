@@ -57,7 +57,7 @@ FORBIDDEN_DIRS="e2e test-results playwright-report node_modules"
 # with its three answers (web/region.js: on the site's own hosts, a page without
 # them sends nothing the gate holds), and what AI agents read (web/llms.txt,
 # web/agents/) with the rules the launch form fills a link by (web/prefill.js).
-REQUIRED="browse.html 404.html config.js topbar.js app.html sharing.html vercel.json _headers _redirects og.png region.js region.json region-us.json region-unknown.json prefill.js llms.txt agents/curb.md agents/deployment.json"
+REQUIRED="browse.html 404.html config.js topbar.js app.html sharing.html vercel.json _headers _redirects og.png region.js region.json region-us.json region-unknown.json prefill.js llms.txt agents/curb.md agents/SKILL.md agents/deployment.json"
 
 fails=0
 fail() { echo "FAIL  $*"; fails=$((fails + 1)); }

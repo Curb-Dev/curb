@@ -28,6 +28,10 @@ degen primitive.
 - **On Base nobody owns this lane.** Clanker — the largest Base launchpad —
   supports zero stock quote assets. Flaunch and Zora likewise. Only vvveity
   does stock-paired launches on Base, and it is tiny.
+  *No longer true (19 December 2026):* Clanker v5 lists 511 Coinbase stock
+  tokens on Base, all ten of ours among them; Bankr and BaseStonk launch
+  stock-paired tokens on Base too. See ROADMAP.txt part 3, "UPDATE, 19
+  DECEMBER 2026", for what CURB still has.
 - **Our read is that Coinbase will not enter the fun lane.** A regulated,
   publicly traded issuer putting a dog coin next to NVDA is hard to picture.
   They will own "buy NVDA easily"; we think they will not own "do degenerate

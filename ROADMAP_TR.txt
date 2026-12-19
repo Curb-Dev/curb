@@ -82,6 +82,26 @@ META DURUMU (baska zincirler)
 3. RAKIPLER
 ================================================================================
 
+
+GUNCELLEME, 19 ARALIK 2026 - ASAGIDAKI LISTE ESKIDI; ONCE BUNU OKU
+  Hisse eslesmesi artik CURB'un Base'deki farki degil.
+  - Clanker v5, Base'de 511 Coinbase "c" hisse tokenini quote olarak
+    listeliyor (quote-token belgesi, 14 Ara 2026). CURB'un on hissesinin
+    hepsi bunun icinde. ETH, USDC ve 17 kripto eslesmesi de var. Holder
+    temettusunu eslesen tokenle oduyor; holder claim etmeli ve en az
+    10.000 token tutmali.
+  - Bankr, Base'in kendisinde API ve CLI ile hisse-eslesmeli launch
+    yapiyor ve bir Launch SDK'si var.
+  - BaseStonk (basestonk.io), hisse-eslesmeli bir Uniswap v4 hook
+    launchpad'i. Bu listede yoktu. Ucretleri Eylul'de $381K'dan 1-18
+    Aralik'ta $10K'ya dustu.
+  - CURB'un hala sahip oldugu, acikca:
+    - claim gerektirmeyen, zaman-agirlikli ve launch'tan sonra
+      acilabilen holder paylasimi;
+    - Clanker'in Base listesinde olmayan VIRTUAL dahil 17 eslesme;
+    - ucretsiz launch ve sonsuza kadar kilitli LP.
+  - Mesajda bunlar one cikar. Base'de "ilk" ya da "tek" hisse-eslesmeli
+    launchpad deme.
 BASE UZERINDE, HISSE-ESLESMELI
   vvveity      "Base'in ilk stock-paired launchpad'i". Doppler multicurve ->
                Uniswap V4. NVDA / COIN / MSTR / S&P 500 karsiligi fiyatlama.
@@ -774,9 +794,9 @@ FAZ 1 - DAR MVP  (takvim Faz 0 E'de belirlenir, oncesinde degil)
 
   v1 NEDIR, NE DEGILDIR
   Onramp'i cikarmak v1'i farklilasmamis yapmaz. Base'de farklilasma hisse
-  eslesmesinin kendisi: Clanker, Flaunch ve Zora sifir tokenize hisse
-  destekliyor, vvveity de tek diger oyuncu. v1 bunun uzerinden yarisir ve bu
-  gercek bir konumdur.
+  eslesmesinin kendisiydi (yazildigi gun): Clanker, Flaunch ve Zora sifir tokenize hisse
+  destekliyordu, vvveity de tek diger oyuncuydu. (Artik degil: 3. bolumdeki
+  GUNCELLEME, 19 ARALIK 2026.)
   Onramp'in ekledigi sey savunulabilirlik - bir sonraki gelene ve
   StonkFun ayarindaki UX'e karsi. v1'i yarissin diye cikar; onramp'i konumu
   koru diye cikar.
