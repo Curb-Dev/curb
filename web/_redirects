@@ -28,10 +28,12 @@
 /sharing/  /sharing  301
 /portfolio/  /portfolio  301
 /creator/  /creator  301
+/communities/  /communities  301
 # Every distributor, its roles and its changes.
 /sharing  /sharing.html  200
 /portfolio  /portfolio.html  200
 /creator  /creator.html  200
+/communities  /communities.html  200
 # After /markets/ above, which goes to /markets: a rule that matches first wins.
 /markets/*  /markets.html  200
 # The keeper's epoch files, served from the data repository (RUNBOOK 4.3). The

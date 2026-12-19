@@ -199,6 +199,35 @@ share you pick. Your browser asks your permission first.
 
 ---
 
+## Communities
+
+A launch's page has a section bar: **Trade**, **Community**, **Updates**, **Rewards**, **Holders** and **Proposals**.
+A section with nothing in it is hidden, and each has its own address (`/token/0x…#updates`).
+[Communities](/communities) lists every launch whose creator has posted. Chat stays on each project's own channels.
+
+- **Who posts.** Updates, links, the pinned note and polls come only from the wallet the registry names the launch's
+  creator. Anyone can put something on chain and address it to a token; the site shows no one else's.
+- **Where posts live.** Each post is a transaction from the creator's wallet to the Ethereum Attestation Service
+  (EAS), which every OP Stack chain carries at `0x4200000000000000000000000000000000000021`. There is no
+  server, no sign-in and no account. A post costs a small network fee. It cannot be edited or deleted; a new post
+  follows the old one.
+- **Verified links.** A link reads **Verified** when the other side also names the token's address:
+  - **X:** a post by that same account, whose link you give with the account.
+  - **Telegram:** the channel's description, or a post in the channel that you link.
+  - **Website:** the page itself, or `https://your.site/.well-known/curb.txt`.
+
+  Curb's index checks a link within the hour of seeing it, then again every week. A link it has not checked, or
+  whose other side does not name the token, shows without the badge.
+- **Polls.**
+  - Polls are non-binding: the result changes nothing on chain.
+  - A vote is the holder's own transaction. It weighs the holder's balance at the block before the poll was posted,
+    so tokens bought afterwards do not count, and a wallet that held none counts for nothing.
+  - A voter's last vote before the poll ends is the one counted.
+  - A poll runs between one hour and thirty days.
+  - The page counts every poll again from the chain each time it opens; anyone can do the same.
+
+---
+
 ## Holder sharing
 
 A creator can give their whole creator share to the launch's holders, for good: by choosing **Holders** under
@@ -407,7 +436,9 @@ and **Unwrap to ETH** on the launch's page converts it later.
 
 ### Can I change my token's name, image or links later?
 
-No. They are written into the token when it is created, and there is no way to change them.
+No. They are written into the token when it is created, and there is no way to change them. What you can add
+later is on the launch's page: links, a pinned note, updates and polls, posted from the creator wallet (see
+[Communities](#communities)).
 
 ### Can I launch for someone else?
 
@@ -640,6 +671,23 @@ node src/cli.ts verify --distributor <address> --epoch <n> --rpc <your RPC> --rp
 
 It prints a verdict line - OK, MISMATCH or UNVERIFIABLE - with every problem it found below it. The exit code is 0
 for OK, 1 for a mismatch and 2 when it could not check (UNVERIFIABLE).
+
+### Community posts (EAS)
+
+Every post is an EAS attestation made out to the token (`recipient`), not revocable, with no expiry and no
+resolver. A vote's `refUID` is its poll. The site accepts a post only as [Communities](#communities) describes,
+reading each from `getAttestation`; `web/community-rules.js` holds the rules the site and the index share.
+
+| Kind | Schema | UID |
+|---|---|---|
+| Update | `string curbUpdate` | `0x9bf334ce5d868384cea7e04d50e74242c35949fe499f8517cd8054f2f50fc364` |
+| Link or note | `string curbField,string curbValue,string curbProof` | `0x19e6166dc5b89bcbccadd630e20821adf8bb5a38c60289da728a6746b18818a1` |
+| Poll | `string curbQuestion,string[] curbChoices,uint64 curbEnds` | `0xb9d838680d23091f1b62c4463a09d9de9810e949228ee01b56e5595099740819` |
+| Vote | `uint8 curbChoice` | `0xdbc28a7a328db21dee7ac4d99799e52fd67fac3282955b7f68301f6f34bd2d88` |
+
+`curbField` is one of `website`, `x`, `telegram` or `note`; an empty `curbValue` takes the field down.
+The site's index of them is `/sharing/8453/communities.json`, with one file per launch at
+`/sharing/8453/community/<token>.json`.
 
 ### Events
 

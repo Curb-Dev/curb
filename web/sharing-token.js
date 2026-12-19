@@ -203,8 +203,9 @@ async function readHolder(r, dist, force, file, who, v, lock) {
 }
 
 // ---------------------------------------------------------------- drawing: everyone
-/// Whether the holder card was asked for: token/0x…#holders, or #claim.
-const asked = () => location.hash === "#holders" || location.hash === "#claim";
+/// Whether the holder card was asked for: token/0x…#holders, #rewards (the
+/// section bar's, token.js) or #claim.
+const asked = () => location.hash === "#holders" || location.hash === "#rewards" || location.hash === "#claim";
 
 function draw(data) {
   const card = $("tvShare");

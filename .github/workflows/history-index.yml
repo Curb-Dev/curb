@@ -89,6 +89,22 @@ jobs:
           CURB_SHARER_DATA_REPO_TOKEN: ${{ secrets.SHARING_DATA_REPO_TOKEN }}
         run: node scripts/index-launches.ts
 
+      # The launches' community posts (scripts/index-community.ts, Sprint 4):
+      # the creators' updates, links and polls and the holders' votes, as EAS
+      # attestations on Base, to sharing/<chain>/communities.json and
+      # sharing/<chain>/community/<token>.json; and whether each link's other
+      # side (an X post, a Telegram channel, a website) names the token. The
+      # site reads every post again from the chain, so a failure here only
+      # makes its pages read more of the chain. Never turns the run red.
+      - name: Index the launches' community posts
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          CURB_SHARER_RPC_URLS: ${{ secrets.SHARING_RPC_URLS }}
+          CURB_SHARER_DATA_REPO_TOKEN: ${{ secrets.SHARING_DATA_REPO_TOKEN }}
+        run: node scripts/index-community.ts
+
       # Public product announcements have their own bot and destination.
       # A Telegram/RPC/state failure is reported on this step but must never
       # turn a successful history index red. It reads the chain itself, so an

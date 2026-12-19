@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="base:app_id" content="6adb5cfb9fd7480a0f113787" />
+<title>Curb · Communities</title>
+<!-- FROM THE SITE'S ROOT: this page is also served at /communities (web/_redirects,
+     web/vercel.json, web/e2e/serve.js). -->
+<link rel="icon" href="/curb-mark.svg" />
+<link rel="stylesheet" href="/topbar.css" />
+<link rel="stylesheet" href="/personal.css" />
+<link rel="stylesheet" href="/community.css" />
+<meta name="description" content="Curb launches whose creators post updates and polls: announcements, verified links and non-binding holder polls, all on chain." />
+<meta property="og:site_name" content="Curb" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Communities · Curb" />
+<meta property="og:description" content="Curb launches whose creators post updates and polls: announcements, verified links and non-binding holder polls, all on chain." />
+<meta property="og:image" content="https://curbfun.xyz/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Curb: launch coins paired with ETH, stocks and more" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@curbfun" />
+<script src="/config.js"></script>
+<script src="/region.js"></script>
+<script src="/multicall.js"></script>
+</head>
+<body>
+<header id="siteBar" data-page="communities"></header>
+<script src="/topbar.js"></script>
+<!-- EVERY LAUNCH WITH AN UPDATE OR A POLL, from the site's index
+     (sharing/<chain>/communities.json). Each card leads to the launch's own
+     Community tab, which reads every post again from the chain. -->
+<main class="pPage" id="communitiesPage">
+  <h1>Communities</h1>
+  <p class="lede">Launches whose creators post updates and polls on chain. Chat stays on each project's own channels.</p>
+  <p id="msg" hidden></p>
+  <nav id="cmFilter" class="pPick" aria-label="Which communities" hidden>
+    <button type="button" data-f="all" aria-pressed="true">All</button>
+    <button type="button" data-f="polls" aria-pressed="false">Open polls</button>
+    <button type="button" data-f="verified" aria-pressed="false">Verified links</button>
+  </nav>
+  <ul id="cmList" class="cmList" aria-label="Communities"></ul>
+  <p class="pNote" id="cmAsOf"></p>
+  <p class="pNote">Posts are attestations from each launch's creator wallet on Base's Ethereum Attestation Service; polls are non-binding and change nothing on chain. Curb lists them, and each launch's page reads them again from the chain.</p>
+</main>
+<script src="/keccak.js"></script>
+<script src="/abi.js"></script>
+<script src="/token-meta.js"></script>
+<script src="/sharing.js"></script>
+<script src="/personal.js"></script>
+<script src="/notify.js"></script>
+<script src="/communities.js"></script>
+</body>
+</html>

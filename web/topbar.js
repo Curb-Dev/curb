@@ -238,6 +238,42 @@ for (const [key, href, label] of NAV) {
   nav.append(a);
 }
 
+// "COMMUNITIES" (communities.html, Sprint 4), after Portfolio - only once a
+// launch on the site's own deployment has an update or a poll (the index's
+// communities.json), so the bar never offers an empty page. Asked once a
+// visit and remembered for it; always on the page itself. A link naming
+// another endpoint is not the site's deployment: nothing is asked.
+function addCommunities() {
+  if (nav.querySelector('[data-k="communities"]')) return;
+  const a = el("a", { href: withConfig("/communities"), text: "Communities", "data-k": "communities" });
+  if (PAGE === "communities") a.setAttribute("aria-current", "page");
+  const after = nav.querySelector('[data-k="portfolio"]');
+  if (after) after.after(a); else nav.append(a);
+  // SEVEN PAGES: the bar makes room by hiding its socials at mid widths (topbar.css).
+  host.classList.add("cbSeven");
+}
+(function communitiesItem() {
+  if (PAGE === "communities") { addCommunities(); return; }
+  const site = window.CURB_SITE || {};
+  const named = new URLSearchParams(location.search).get("rpc");
+  if (!site.rpc || !site.chainId || (named && named !== site.rpc)) return;
+  const key = "curb.communities." + site.chainId;
+  let known = null;
+  try { known = sessionStorage.getItem(key); } catch { /* storage off */ }
+  if (known === "1") { addCommunities(); return; }
+  if (known === "0") return;
+  fetch("/sharing/" + site.chainId + "/communities.json", { signal: AbortSignal.timeout(8000) })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((f) => {
+      const hidden = new Set((site.hiddenLaunches || []).map((x) => String(x).toLowerCase()));
+      const any = !!(f && f.schema === "curb.communities/1" && f.chainId === site.chainId && f.launches &&
+        Object.entries(f.launches).some(([t, e]) => !hidden.has(t) && e && (e.updates > 0 || e.proposals > 0)));
+      try { sessionStorage.setItem(key, any ? "1" : "0"); } catch { /* storage off */ }
+      if (any) addCommunities();
+    })
+    .catch(() => {});
+})();
+
 const actions = el("div", { class: "cbActions" });
 // SEARCH ON EVERY PAGE. It was the launches page's own and searched only the
 // cards that page had loaded; it is the bar's now (search.js), with its own read

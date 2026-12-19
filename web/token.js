@@ -1734,6 +1734,7 @@ async function scanHistory(figures) {
       T.indexUsed = false;
       if (early) T.index = !partial && got && got.from <= from ? got : null;
     }
+    mountCommunity(v);
     const h = T.hist;
     // THE CLOCK, AND THE LAUNCH'S BIRTH ONCE, together. The birth's time is
     // the record's launchedAt where the view has it: the factory registers a
@@ -2260,6 +2261,7 @@ async function drawAll() {
     T.share = null;
     T.scannedTo = 0;
     T.histErr = "";
+    resetSections();
   }
   const v = view();
   if (T.chainId === null) {
@@ -2363,14 +2365,155 @@ function start() {
   // open, and nothing else would redraw them.
   setInterval(() => { if (!document.hidden && !S().busy) redraw(); }, 20000);
   redraw();
-  openFromHash();
+  initSections();
+  openFromHash(false);
 }
 
 /// #trade (after a create): the swap card in view, its amount ready to type
 /// into on a wide screen. #claim (from Holder fees): the holder sharing card,
 /// once it is drawn.
-function openFromHash() {
+// ------------------------------------------------------------ the sections
+/// THE SECTION BAR (app.html #tvSections, Sprint 4): Trade, Community,
+/// Updates, Rewards, Holders and Proposals, each its own address. A bar over
+/// one page, not tabs that hide the rest: the page stays whole, and a tab
+/// takes you to its part. Community, Updates and Proposals show only when the
+/// launch has something there (community.js counts) - Community also to its
+/// creator, who posts there. As you scroll, the tab of the part in view is
+/// marked; only a click changes the address, so the holder card
+/// (sharing-token.js, drawn for #holders, #rewards and #claim) does not come
+/// and go under the reader.
+const SECTIONS = ["trade", "community", "updates", "rewards", "holders", "proposals"];
+const SEC = { counts: { community: false, updates: false, proposals: false }, mounted: null, wanted: null, pin: null, spy: 0, wired: false };
+function sectionEl(sec) {
+  if (sec === "trade") return document.querySelector("#tokenView .tvGrid");
+  if (sec === "rewards") return $("tvFees");
+  if (sec === "holders") {
+    const share = $("tvShare");
+    return share && !share.hidden && location.hash === "#holders" ? share : document.querySelector("#tokenView .tvTradesCard");
+  }
+  return $({ community: "tvCommunity", updates: "tvUpdates", proposals: "tvProposals" }[sec] || "");
+}
+function markSection(sec) {
+  const bar = $("tvSections");
+  if (!bar) return;
+  for (const a of bar.querySelectorAll("a[data-sec]")) {
+    if (a.dataset.sec === sec) {
+      a.setAttribute("aria-current", "true");
+      // THE MARKED TAB IN VIEW on a phone, where the bar scrolls sideways.
+      const l = a.offsetLeft, r = l + a.offsetWidth;
+      if (l < bar.scrollLeft || r > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = Math.max(0, l - 24);
+    } else a.removeAttribute("aria-current");
+  }
+}
+function spySections() {
+  const bar = $("tvSections");
+  if (!bar || bar.hidden) return;
+  if (SEC.pin && Date.now() < SEC.pin.until) { markSection(SEC.pin.sec); return; }
+  const line = bar.getBoundingClientRect().bottom + 24;
+  let best = null, bestTop = -Infinity, first = null, firstTop = Infinity;
+  for (const a of bar.querySelectorAll("a[data-sec]")) {
+    if (a.hidden) continue;
+    const box = sectionEl(a.dataset.sec);
+    if (!box || box.hidden) continue;
+    const t = box.getBoundingClientRect().top;
+    if (t <= line && t > bestTop) { best = a.dataset.sec; bestTop = t; }
+    if (t < firstTop) { first = a.dataset.sec; firstTop = t; }
+  }
+  markSection(best || first);
+}
+function drawSections() {
+  const bar = $("tvSections");
+  if (!bar) return;
+  for (const a of bar.querySelectorAll("a[data-sec]")) if (a.dataset.sec in SEC.counts) a.hidden = !SEC.counts[a.dataset.sec];
+  for (const [sec, id] of [["community", "tvCommunity"], ["updates", "tvUpdates"], ["proposals", "tvProposals"]]) {
+    const box = $(id);
+    if (box) box.hidden = !SEC.counts[sec];
+  }
+  spySections();
+}
+/// THE BAR HAS SAID WHICH PARTS THE LAUNCH HAS (a test waits for it).
+function sectionsReady() { const bar = $("tvSections"); if (bar) bar.dataset.ready = "true"; }
+function resetSections() {
+  if (SEC.mounted) SEC.mounted.m.destroy();
+  SEC.mounted = null;
+  SEC.counts = { community: false, updates: false, proposals: false };
+  const bar = $("tvSections");
+  if (bar) bar.dataset.ready = "";
+  for (const id of ["tvCommunityBody", "tvUpdatesBody", "tvProposalsBody"]) if ($(id)) $(id).replaceChildren();
+  drawSections();
+}
+function goSection(sec, smooth) {
+  const box = sectionEl(sec);
+  if (!box || box.hidden) return false;
+  if (sec === "holders" && T.tab !== "holders" && $("tvTabHolders")) $("tvTabHolders").click();
+  box.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+  SEC.pin = { sec, until: Date.now() + (smooth ? 1200 : 400) };
+  markSection(sec);
+  return true;
+}
+function initSections() {
+  const bar = $("tvSections");
+  if (!bar || SEC.wired) return;
+  SEC.wired = true;
+  bar.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-sec]");
+    if (!a) return;
+    e.preventDefault();
+    const hash = "#" + a.dataset.sec;
+    if (location.hash === hash) goSection(a.dataset.sec, true);
+    else { SEC.smooth = true; location.hash = hash; }
+  });
+  // A LINK INSIDE THE PAGE (the community's "All updates →", a poll's
+  // teaser) or the back button: the same as a tab.
+  window.addEventListener("hashchange", () => { const smooth = !!SEC.smooth; SEC.smooth = false; openFromHash(smooth); });
+  window.addEventListener("scroll", () => {
+    if (!SEC.spy) SEC.spy = requestAnimationFrame(() => { SEC.spy = 0; spySections(); });
+  }, { passive: true });
+  drawSections();
+}
+/// THE LAUNCH'S COMMUNITY (community.js), once per launch and endpoint,
+/// from the block it was made in. The index's files are read only where the
+/// page reads the site's own endpoint on its own chain (as indexFile).
+function mountCommunity(v) {
+  const C = window.CurbCommunity, Sh = window.CurbSharing;
+  if (!C || !Sh || !Sh.reader || !$("tvCommunityBody")) { sectionsReady(); return; }
+  if (!v || !T.hist || !isAddr(T.token)) return;
+  const key = [T.chainId, T.token, endpoint()].join("|").toLowerCase();
+  if (SEC.mounted && SEC.mounted.key === key) return;
+  if (SEC.mounted) SEC.mounted.m.destroy();
+  const site = window.CURB_SITE || {};
+  const m = C.mount({
+    r: Sh.reader(endpoint()), chainId: T.chainId, token: String(T.token).toLowerCase(),
+    creator: String(v.beneficiary || "").toLowerCase(), symbol: (T.info && T.info.symbol) || "", decimals: 18,
+    since: T.hist.from,
+    useIndex: !!site.rpc && endpoint() === String(site.rpc).trim() && T.chainId === site.chainId,
+    panes: { community: $("tvCommunityBody"), updates: $("tvUpdatesBody"), proposals: $("tvProposalsBody") },
+    onCounts: (c) => {
+      SEC.counts = c;
+      drawSections();
+      sectionsReady();
+      if (SEC.wanted && c[SEC.wanted]) { const w = SEC.wanted; SEC.wanted = null; goSection(w, false); }
+    },
+  });
+  SEC.mounted = { key, m };
+}
+
+function openFromHash(smooth) {
   const h = location.hash;
+  const sec = h.slice(1);
+  if (sec === "community" || sec === "updates" || sec === "proposals") {
+    // THESE COME WITH THE LAUNCH'S POSTS: gone to once they are drawn.
+    if (!goSection(sec, smooth)) SEC.wanted = sec;
+    return;
+  }
+  if (sec === "rewards" || sec === "holders") {
+    goSection(sec, smooth);
+    // THE HOLDER CARD DRAWS FOR THESE: gone to again once it has, as it may
+    // stand above what was gone to.
+    document.addEventListener("curb:sharingDrawn", () => { if (location.hash === h) goSection(sec, false); }, { once: true });
+    return;
+  }
+  if (h === "#trade") markSection("trade");
   if (h === "#trade") {
     const card = document.querySelector(".tvSwap");
     if (!card) return;

@@ -50,6 +50,7 @@
 <link rel="icon" href="/curb-mark.svg" />
 <link rel="stylesheet" href="/topbar.css" />
 <link rel="stylesheet" href="/sharing.css" />
+<link rel="stylesheet" href="/community.css" />
 <style>
   /* DARK, THE WAY THE VENUES DOING THIS ARE, WITH BASE BLUE AS THE ONE ACCENT.
      Measured off the two references rather than guessed: StonkFun sits on
@@ -412,6 +413,25 @@
   .tvBack:hover { border-color: var(--dim); }
   .tvCard { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; margin: 0 0 14px; }
   .tvCard h2, .tvCard h3 { margin: 0 0 8px; font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--ink); }
+  /* THE SECTION BAR (token.js initSections, Sprint 4): held under the site's
+     bar, one row that scrolls sideways on a phone rather than wrapping. A tab
+     takes you to its part of the page; the part in view is marked. */
+  .tvSections { position: sticky; top: var(--cb-bar-h, 72px); z-index: 20; display: flex; gap: 2px; overflow-x: auto;
+    scrollbar-width: none; margin: -12px 0 14px; padding: 5px; border: 1px solid var(--line); border-radius: 14px;
+    background: rgba(8, 11, 17, 0.9); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  .tvSections::-webkit-scrollbar { display: none; }
+  .tvSections a { flex: none; padding: 8px 14px; border-radius: 10px; color: var(--dim); font-size: 13.5px; font-weight: 650;
+    text-decoration: none; white-space: nowrap; }
+  .tvSections a:hover { color: var(--ink); background: var(--panel2); }
+  .tvSections a[aria-current="true"] { color: var(--ink); background: var(--panel2); box-shadow: inset 0 -2px 0 var(--paint-hi); }
+  .tvSections a[hidden] { display: none; }
+  #tokenView .tvGrid, #tokenView .tvTradesCard, #tvFees, #tvShare, #tvCommunity, #tvUpdates, #tvProposals {
+    scroll-margin-top: calc(var(--cb-bar-h, 72px) + 64px); }
+  .cmPaneHead { margin: 0 0 12px !important; }
+  @media (max-width: 600px) {
+    .tvSections { margin: -16px -4px 12px; padding: 4px; border-radius: 12px; }
+    .tvSections a { padding: 7px 11px; font-size: 13px; }
+  }
 
   .tvAbout { display: flex; gap: 18px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
   .tvAboutMain { min-width: 0; flex: 1 1 260px; }
@@ -643,6 +663,20 @@
   <section id="tokenView" aria-label="This launch">
     <a class="tvBack" id="tvBack" href="/">‹ All launches</a>
 
+    <!-- THE SECTION BAR (token.js initSections): each part of this page by
+         its own address. Community, Updates and Proposals show when the
+         launch has posts there (community.js) - Community also to its creator,
+         who posts there. Rewards is the creator's fees and, where the launch
+         shares them, what its holders earn; Holders is the holder list. -->
+    <nav class="tvSections" id="tvSections" aria-label="This launch's sections" data-ready="">
+      <a href="#trade" data-sec="trade">Trade</a>
+      <a href="#community" data-sec="community" hidden>Community</a>
+      <a href="#updates" data-sec="updates" hidden>Updates</a>
+      <a href="#rewards" data-sec="rewards">Rewards</a>
+      <a href="#holders" data-sec="holders">Holders</a>
+      <a href="#proposals" data-sec="proposals" hidden>Proposals</a>
+    </nav>
+
     <div class="tvCard tvAbout">
       <div class="tvAboutMain">
         <h2>About</h2>
@@ -743,6 +777,18 @@
       </div>
     </div>
 
+    <!-- THE LAUNCH'S COMMUNITY AND UPDATES (community.js, drawn by token.js
+         mountCommunity): what its creator posted from the creator wallet, as
+         EAS attestations on Base, and the tools to post for the creator. -->
+    <section class="tvCard cmPane" id="tvCommunity" aria-labelledby="tvCommunityH" hidden>
+      <h2 class="cmPaneHead" id="tvCommunityH">Community</h2>
+      <div id="tvCommunityBody"></div>
+    </section>
+    <section class="tvCard cmPane" id="tvUpdates" aria-labelledby="tvUpdatesH" hidden>
+      <h2 class="cmPaneHead" id="tvUpdatesH">Updates</h2>
+      <div class="cmPane" id="tvUpdatesBody"></div>
+    </section>
+
     <!-- HOLDERS EARN THIS LAUNCH'S FEES: shown once its holder sharing is on,
          to everyone - the distributor, its figures, the payout in force, every
          announced change, the holder's own share, and the check of each
@@ -759,6 +805,13 @@
       <div class="tvList" id="tvList"></div>
       <p class="tvHistNote" id="tvHistNote"></p>
     </div>
+
+    <!-- THE CREATOR'S POLLS (community.js): non-binding, each vote weighed by
+         the voter's balance at the block before the poll. -->
+    <section class="tvCard cmPane" id="tvProposals" aria-labelledby="tvProposalsH" hidden>
+      <h2 class="cmPaneHead" id="tvProposalsH">Proposals</h2>
+      <div class="cmPane" id="tvProposalsBody"></div>
+    </section>
   </section>
 
   <!-- WHERE THE PAGE READS: the endpoint, the contracts, the wallet and what it
@@ -1261,5 +1314,7 @@
 <script src="/sharing-token.js"></script>
 <script src="/personal.js"></script>
 <script src="/notify.js"></script>
+<script src="/community-rules.js"></script>
+<script src="/community.js"></script>
 </body>
 </html>
