@@ -100,6 +100,11 @@ function makeWallet(rpcUrl, opts) {
         if (cfg.chainId !== net.chainId) { cfg.chainId = net.chainId; wallet.emit("chainChanged", net.chainId); }
         return null;
       }
+      // A TOKEN ADDED TO THE WALLET'S LIST (EIP-747): kept, and accepted.
+      if (method === "wallet_watchAsset") {
+        wallet.watched.push(params);
+        return true;
+      }
       if (method === "eth_requestAccounts") {
         cfg.connected = true;
         return [cfg.account];
@@ -153,6 +158,7 @@ function makeWallet(rpcUrl, opts) {
   wallet.inflight = 0;
   wallet.switches = [];
   wallet.added = [];
+  wallet.watched = [];
   if (!Array.isArray(cfg.knownChains)) cfg.knownChains = [cfg.chainId];
   return wallet;
 }

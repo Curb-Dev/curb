@@ -382,6 +382,79 @@ function drawHead(v) {
   // THE EXPLORER ONLY ON BASE ITSELF. A fork serves its own chain id, and its
   // launches exist nowhere an explorer could show.
   if (T.chainId === 8453) links.append(link("Basescan", "https://basescan.org/token/" + T.token));
+  drawShare(info);
+}
+
+/// SHARING THIS LAUNCH, on Base itself only (as Basescan above): to X, to
+/// Telegram, to Farcaster, or its link copied - always its canonical page,
+/// https://curbfun.xyz/token/<token>, and never this page's own address, which
+/// can carry an ?rpc= or a lens the reader picked. The text is the launch's
+/// $SYMBOL and nothing else, and only a plain one (letters and digits); the
+/// creator's name, description and links are never put in a share. Nothing is
+/// sent from here: each is a link the reader opens and posts themselves.
+///
+/// AND THE TOKEN ADDED TO THE CONNECTED WALLET'S LIST (wallet_watchAsset):
+/// only with a wallet connected, and only for a symbol a wallet takes (up to
+/// eleven letters and digits). It asks the wallet to show the token; it signs
+/// and sends nothing. Its image is not passed: it is the creator's to set.
+const SHARE_SITE = "https://curbfun.xyz";
+const shareSymbol = (s) => (typeof s === "string" && /^[A-Za-z0-9]{1,20}$/.test(s) ? s : "");
+function shareTargets(token, symbol) {
+  const url = SHARE_SITE + "/token/" + String(token).toLowerCase();
+  const text = shareSymbol(symbol) ? "$" + symbol : "";
+  const q = (o) => new URLSearchParams(o).toString();
+  return {
+    url,
+    x: "https://x.com/intent/tweet?" + q(text ? { text, url } : { url }),
+    telegram: "https://t.me/share/url?" + q(text ? { url, text } : { url }),
+    farcaster: "https://farcaster.xyz/~/compose?" + q(text ? { text, "embeds[]": url } : { "embeds[]": url }),
+  };
+}
+function drawShare(info) {
+  const box = $("tvSocial");
+  if (!box) return;
+  box.replaceChildren();
+  const onBase = T.chainId === 8453 && /^0x[0-9a-fA-F]{40}$/.test(String(T.token || ""));
+  box.hidden = !onBase;
+  if (!onBase) return;
+  const t = shareTargets(T.token, info.symbol);
+  const label = document.createElement("span");
+  label.className = "tvSocialLabel";
+  label.textContent = "Share";
+  box.append(label, link("X", t.x), link("Telegram", t.telegram), link("Farcaster", t.farcaster));
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.id = "tvSocialCopy";
+  copy.textContent = "Copy link";
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(t.url);
+      copy.textContent = "Copied";
+    } catch {
+      copy.textContent = t.url;
+    }
+    setTimeout(() => { copy.textContent = "Copy link"; }, 2500);
+  };
+  box.append(copy);
+  const w = window.CurbBar && window.CurbBar.wallet ? window.CurbBar.wallet() : window.ethereum;
+  const sym = /^[A-Za-z0-9]{1,11}$/.test(String(info.symbol || "")) ? info.symbol : "";
+  if (w && typeof w.request === "function" && S().account && sym) {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.id = "tvAddWallet";
+    add.textContent = "Add to wallet";
+    add.onclick = async () => {
+      try {
+        const ok = await w.request({ method: "wallet_watchAsset",
+          params: { type: "ERC20", options: { address: T.token, symbol: sym, decimals: 18 } } });
+        add.textContent = ok === false ? "Not added" : "Added";
+      } catch {
+        add.textContent = "Not added";
+      }
+      setTimeout(() => { add.textContent = "Add to wallet"; }, 2500);
+    };
+    box.append(add);
+  }
 }
 
 // ---------------------------------------------------------------- prices

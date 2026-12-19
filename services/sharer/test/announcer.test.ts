@@ -8,6 +8,7 @@ import {
   MAX_MESSAGES_PER_RUN,
   TelegramSender,
   launchMessage,
+  previewOf,
   parseAnnouncerState,
   parseTelegramConfig,
   processEvents,
@@ -375,8 +376,32 @@ test('Telegram destination is exact, 429 retry_after is honored, and sends stay 
   for (const r of requests) {
     assert.equal(r.body.chat_id, '@CurbAnnouncements');
     assert.equal(r.body.parse_mode, 'HTML');
-    assert.equal(r.body.disable_web_page_preview, true);
+    assert.equal(r.body.disable_web_page_preview, undefined);
+    assert.deepEqual(r.body.link_preview_options, { is_disabled: true });
   }
+});
+
+test("a message's preview is its launch's own page, never a link a name or symbol carries", async () => {
+  const token = '0x' + 'ab'.repeat(20);
+  const message = launchMessage('https://curbfun.xyz/', launch({ token, name: 'https://evil.example/token/0x' + 'cd'.repeat(20), symbol: 'EVIL' }));
+  assert.deepEqual(previewOf(message), { url: 'https://curbfun.xyz/token/' + token, prefer_small_media: true });
+  // NO "Open market" LINK, NO PREVIEW: not Basescan's, not a bare address in the text.
+  assert.deepEqual(previewOf('<a href="https://basescan.org/token/' + token + '">Basescan</a>'), { is_disabled: true });
+  assert.deepEqual(previewOf('see https://curbfun.xyz/token/' + token), { is_disabled: true });
+  // AND IT IS WHAT IS SENT.
+  const cfg = parseTelegramConfig('{"token":"123456:abcdefghijklmnopqrstuvwxyzABCDE","chatId":"@CurbAnnouncements"}');
+  assert.ok(cfg);
+  let body: Record<string, unknown> = {};
+  const sender = new TelegramSender(cfg, {
+    sleep: async () => {},
+    fetch: async (_input, init) => {
+      body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  await sender.send(message);
+  assert.deepEqual(body.link_preview_options, { url: 'https://curbfun.xyz/token/' + token, prefer_small_media: true });
+  assert.equal(body.disable_web_page_preview, undefined);
 });
 
 test('Telegram retry_after above 60 seconds is deferred to the next run', async () => {

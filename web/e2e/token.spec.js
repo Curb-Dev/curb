@@ -581,6 +581,51 @@ test("a launch's own page shows its view and not the create form, and draws its 
   await p.close();
 });
 
+/// SHARING A LAUNCH (token.js drawShare): X, Telegram and Farcaster each open
+/// a post of the launch's $SYMBOL and its canonical page - curbfun.xyz/token/,
+/// never this page's own address, which carries ?rpc= and ?lens= here - and
+/// Copy link copies that page. Add to wallet, with a wallet connected, asks it
+/// to list the token (wallet_watchAsset) and sends nothing.
+test("a launch's page shares its canonical link and $SYMBOL to X, Telegram and Farcaster, and adds the token to the wallet without sending", async () => {
+  const c = await ensureCreated();
+  const p = await newPage(OWNER);
+  await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await p.goto("/token/" + c.token + "?" + new URLSearchParams({ rpc: STATE.rpc, lens: APP.lens }).toString());
+  await expect(p.locator("#tvSym")).toHaveText("$TPG", { timeout: 30_000 });
+  const page = "https://curbfun.xyz/token/" + c.token.toLowerCase();
+  const share = p.locator("#tvSocial");
+  await expect(share).toBeVisible({ timeout: 30_000 });
+  const hrefOf = async (name) => new URL(await share.locator("a", { hasText: name }).getAttribute("href"));
+  const x = await hrefOf("X");
+  expect(x.origin + x.pathname).toBe("https://x.com/intent/tweet");
+  expect([...x.searchParams.entries()]).toEqual([["text", "$TPG"], ["url", page]]);
+  const tg = await hrefOf("Telegram");
+  expect(tg.origin + tg.pathname).toBe("https://t.me/share/url");
+  expect([...tg.searchParams.entries()]).toEqual([["url", page], ["text", "$TPG"]]);
+  const fc = await hrefOf("Farcaster");
+  expect(fc.origin + fc.pathname).toBe("https://farcaster.xyz/~/compose");
+  expect([...fc.searchParams.entries()]).toEqual([["text", "$TPG"], ["embeds[]", page]]);
+  for (const a of await share.locator("a").all()) {
+    expect(await a.getAttribute("target")).toBe("_blank");
+    expect(await a.getAttribute("rel")).toContain("noopener");
+    expect(await a.getAttribute("href"), "a share carries the page's own endpoint").not.toContain("127.0.0.1");
+  }
+  await p.click("#tvSocialCopy");
+  expect(await p.evaluate(() => navigator.clipboard.readText())).toBe(page);
+
+  // NOT CONNECTED, NO ADD TO WALLET; connected, it asks the wallet to list the token.
+  await expect(p.locator("#tvAddWallet")).toHaveCount(0);
+  await p.evaluate(() => window.CurbApp.connect());
+  await expect(p.locator("#tvAddWallet")).toBeVisible({ timeout: 30_000 });
+  const sentBefore = await p.evaluate(() => window.ethereum.sent.length);
+  await p.click("#tvAddWallet");
+  await expect(p.locator("#tvAddWallet")).toHaveText("Added");
+  const watched = await p.evaluate(() => window.ethereum.watched.map((w) => ({ ...w, options: { ...w.options, address: String(w.options.address).toLowerCase() } })));
+  expect(watched).toEqual([{ type: "ERC20", options: { address: c.token.toLowerCase(), symbol: "TPG", decimals: 18 } }]);
+  expect(await p.evaluate(() => window.ethereum.sent.length), "adding the token sent a transaction").toBe(sentBefore);
+  await p.close();
+});
+
 test("launches paired with assets no pool prices (AAPLc, cbZEC) show their market cap in dollars, by each asset's own feed", async () => {
   test.setTimeout(180_000);
   // NOT ONLY NVDAc (the owner's words): neither has a Uniswap market with money

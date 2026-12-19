@@ -319,6 +319,17 @@ export interface TelegramSenderOptions {
   now?: () => number;
 }
 
+/**
+ * THE PREVIEW UNDER A MESSAGE IS THE LAUNCH'S OWN PAGE ON THE SITE, named
+ * outright: its "Open market" link (links above), never whatever Telegram
+ * would find first in the text - a name or symbol is the creator's to choose.
+ * A message without that link shows no preview at all.
+ */
+export function previewOf(text: string): { url: string; prefer_small_media: true } | { is_disabled: true } {
+  const m = /<a href="(https:\/\/[^"<>\s]+\/token\/0x[0-9a-fA-F]{40})">Open market<\/a>/.exec(text);
+  return m ? { url: m[1], prefer_small_media: true } : { is_disabled: true };
+}
+
 export class TelegramSender {
   private readonly config: TelegramConfig;
   private readonly fetcher: typeof fetch;
@@ -346,7 +357,7 @@ export class TelegramSender {
             chat_id: this.config.chatId,
             text,
             parse_mode: 'HTML',
-            disable_web_page_preview: true,
+            link_preview_options: previewOf(text),
           }),
           signal: AbortSignal.timeout(20_000),
         });
