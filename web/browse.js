@@ -1913,6 +1913,7 @@ async function loadPage(gen) {
   ensureRates();
   readPools();
   readStats();
+  startStrip();
   readTimes();
   if (state.sort === "bought") readBuys().then(() => { if (state.sort === "bought") render(); });
 }
@@ -2033,10 +2034,124 @@ function byStatus(rows) {
 }
 const STATUS_WORDS = { bonding: "still bonding on its curve", graduated: "graduated" };
 
+/// THE ASSETS A LAUNCH CAN PAIR WITH, as a strip above the $CURB card (the
+/// owner's call, 19 December 2026): each by its ticker - NVDAc, never the
+/// company - with how many launches it has (stats.json totals), and a press
+/// filters the list below to it (?asset=NVDAc). The list is
+/// /agents/deployment.json's, the file agents read, and only an asset that
+/// config.js offers - its factory listed, not hidden - so its "Be the first"
+/// link fills the form (prefill.js). Only on the site's own endpoint and
+/// chain, as stats.json is read; elsewhere there is no strip and no filter.
+/// Display only: nothing is sent from here.
+const strip = { assets: [], asset: "", read: null };
+const DEPLOYMENT_SCHEMA_KEYS = ["symbol", "kind", "token", "factory"];
+async function readAssets() {
+  const site = window.CURB_SITE || {};
+  const own = typeof site.rpc === "string" ? site.rpc.trim() : "";
+  if (!own || state.rpc !== own || !Number.isSafeInteger(site.chainId)) return [];
+  const res = await fetch("/agents/deployment.json", { signal: AbortSignal.timeout(10000) });
+  const d = res.ok ? await res.json() : null;
+  if (!d || d.chainId !== site.chainId || !Array.isArray(d.assets) || d.assets.length > 64) return [];
+  const addr = (s) => typeof s === "string" && /^0x[0-9a-fA-F]{40}$/.test(s);
+  const listed = (site.factories || []).map((f) => String(f).toLowerCase());
+  const hidden = (site.hiddenFactories || []).map((f) => String(f).toLowerCase());
+  return d.assets.filter((a) => a && DEPLOYMENT_SCHEMA_KEYS.every((k) => typeof a[k] === "string") &&
+    /^[A-Za-z0-9]{1,12}$/.test(a.symbol) && (a.kind === "coin" || a.kind === "stock") && addr(a.token) && addr(a.factory) &&
+    a.hidden !== true && listed.includes(a.factory.toLowerCase()) && !hidden.includes(a.factory.toLowerCase()))
+    .map((a) => ({ symbol: a.symbol, kind: a.kind, token: a.token.toLowerCase(), factory: a.factory }));
+}
+/// How many launches an asset has, by stats.json; null where it does not say.
+function assetCount(a) {
+  const t = paid.file && paid.file.totals && typeof paid.file.totals === "object" ? paid.file.totals[a.token] : null;
+  return t && Number.isSafeInteger(t.launches) && t.launches >= 0 ? t.launches : null;
+}
+function startStrip() {
+  if (strip.read) return strip.read;
+  strip.read = Promise.all([readAssets().catch(() => []), readStats()]).then(([assets]) => {
+    strip.assets = assets;
+    const want = new URLSearchParams(location.search).get("asset");
+    const hit = want ? assets.find((a) => a.symbol.toLowerCase() === want.toLowerCase()) : null;
+    strip.asset = hit ? hit.token : "";
+    drawStrip();
+    if (strip.asset && state.rows.length) render();
+  });
+  return strip.read;
+}
+function drawStrip() {
+  const box = $("assetStrip");
+  if (!box) return;
+  box.hidden = !strip.assets.length;
+  if (!strip.assets.length) return;
+  const chips = strip.assets.map((a) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "assetChip" + (strip.asset === a.token ? " on" : "");
+    b.dataset.asset = a.symbol;
+    b.setAttribute("aria-pressed", strip.asset === a.token ? "true" : "false");
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = assetLogo(a.symbol);
+    img.addEventListener("error", () => img.remove());
+    const name = document.createElement("b");
+    name.textContent = a.symbol;
+    b.append(img, name);
+    const n = assetCount(a);
+    if (n !== null) {
+      const c = document.createElement("span");
+      c.textContent = n.toLocaleString("en-US");
+      b.append(c);
+    }
+    b.onclick = () => {
+      strip.asset = strip.asset === a.token ? "" : a.token;
+      const u = new URL(location.href);
+      if (strip.asset) u.searchParams.set("asset", a.symbol); else u.searchParams.delete("asset");
+      history.replaceState(null, "", u.pathname + u.search + u.hash);
+      drawStrip();
+      if (state.rows.length) render();
+    };
+    return b;
+  });
+  $("assetChips").replaceChildren(...chips);
+  // THE CHOSEN ASSET: "be the first" where it has no launch, the way to launch
+  // on it either way, and for a stock what it is and is not.
+  const note = $("assetNote");
+  const a = strip.assets.find((x) => x.token === strip.asset);
+  note.hidden = !a;
+  if (!a) { note.replaceChildren(); return; }
+  const n = assetCount(a);
+  const go = document.createElement("a");
+  go.href = "/launchpad?factory=" + a.factory;
+  go.textContent = n === 0 ? "Be the first →" : "Launch on " + a.symbol + " →";
+  const lines = [document.createTextNode((n === 0 ? "No " + a.symbol + " launch yet. " : "")), go];
+  if (a.kind === "stock") {
+    const s = document.createElement("span");
+    s.className = "assetWarn";
+    s.textContent = a.symbol + " is a tokenized stock issued by others, not CURB: its issuer can block an address or " +
+      "pause it. A launch token gives no claim on any share or company.";
+    lines.push(s);
+  }
+  if (window.CurbRegion && window.CurbRegion.closed && window.CurbRegion.closed()) {
+    const r = document.createElement("span");
+    r.className = "assetWarn";
+    r.textContent = window.CurbRegion.WORDS;
+    lines.push(r);
+  }
+  note.replaceChildren(...lines);
+}
+/// The chosen asset in words for the empty list ("paired with NVDAc"), or "".
+function stripWords() {
+  const a = strip.assets.find((x) => x.token === strip.asset);
+  return a ? "paired with " + a.symbol : "";
+}
+/// THE LIST, TO THE CHOSEN ASSET: a filter over what is loaded, like the others.
+function byAsset(rows) {
+  return strip.asset ? rows.filter((v) => String(v.quoteToken || "").toLowerCase() === strip.asset) : rows;
+}
+
 function render() {
   const all = state.rows;
   const { rows: inWindow, pending, unknown } = inRange(all);
-  const rows = sortRows(byStatus(inWindow));
+  const rows = sortRows(byAsset(byStatus(inWindow)));
   const grid = $("grid");
   const els = rows.map(cardOf);
   // The age line depends on the order ("bought …" in Just bought).
@@ -2052,7 +2167,7 @@ function render() {
       ? "Reading when these launched…"
       : inWindow.length === 0
         ? `No launch among the ${all.length} loaded was made in ${RANGE_WORDS[state.range] || "this window"}.` + further
-        : `No launch among the ${all.length} loaded is ${STATUS_WORDS[which] || "here"}.` + further;
+        : `No launch among the ${all.length} loaded is ${[STATUS_WORDS[which], stripWords()].filter(Boolean).join(" and ") || "here"}.` + further;
     els.push(none);
   }
   grid.replaceChildren(...els);

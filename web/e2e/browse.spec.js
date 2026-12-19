@@ -2517,7 +2517,8 @@ test("the hero: one line and the Launch button, and the registry's first launch 
     expect(picked.eth, "no launch in the registry's first page is paired with ETH, so this proves nothing").not.toBeNull();
     const first = picked.eth;
     await expect(p.locator("#heroPairSym")).toHaveText("ETH", { timeout: 30_000 });
-    await expect(p.locator("#heroTitle")).toHaveText("Launch coins paired with ETH, stocks & more");
+    await expect(p.locator("#heroTitle")).toHaveText("Launch a coin that can pay its holders");
+    await expect(p.locator("#heroLede")).toContainText("no claim needed");
     await expect(p.locator("#heroLaunch")).toHaveAttribute("href", /^\/launchpad\?.*lens=/);
     const card = p.locator("#heroCard");
     await expect(card).toBeVisible({ timeout: 30_000 });
@@ -2953,6 +2954,77 @@ test("the hero reads its day from the launch's history file and the chain only a
   } finally {
     await rpcRaw("evm_revert", [snap]);
   }
+});
+
+/// THE ASSET STRIP (browse.js startStrip): on the site's own endpoint, each
+/// asset deployment.json lists and config.js offers, by its ticker, with its
+/// launch count from stats.json. A press filters the list to that asset and
+/// says it in the address (?asset=); an asset with no launch says "Be the
+/// first" with a link that names its factory, and a stock says what it is.
+/// Pressed again, the filter is gone. A link with ?asset= opens on it.
+test("the asset strip lists the offered assets with their counts, filters the list to one, and offers the first launch on an asset with none", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const D = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "agents", "deployment.json"), "utf8"));
+  const chainId = parseInt(await rpcRaw("eth_chainId", []), 16);
+  expect(chainId, "deployment.json is for another chain than this fork's").toBe(D.chainId);
+  const offered = D.assets.filter((a) => !a.hidden);
+  const sndk = offered.find((a) => a.symbol === "SNDKc");
+  const config = require("./serve.js").testConfig() +
+    "\nObject.assign(window.CURB_SITE, { rpc: " + JSON.stringify(STATE.rpc) + ", chainId: " + chainId +
+    ", factories: " + JSON.stringify(offered.map((a) => a.factory)) + " });\n";
+  const totals = Object.fromEntries(offered.map((a, i) => [a.token.toLowerCase(), { decimals: a.decimals, launches: a.symbol === "SNDKc" ? 0 : i + 1 }]));
+  const open = async (query) => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await p.route(/\/config\.js(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: config }));
+    await p.route("**/sharing/" + chainId + "/stats.json", (route) => route.fulfill({ status: 200, contentType: "application/json",
+      body: JSON.stringify({ schema: "curb.stats/1", chainId, generatedAt: 0, launches: {}, totals }) }));
+    await p.goto("/browse.html?" + new URLSearchParams({ rpc: STATE.rpc, lens: APP.lens, ...query }).toString());
+    await expect(p.locator(".launch").first()).toBeVisible({ timeout: 30_000 });
+    await expect(p.locator("#assetStrip")).toBeVisible({ timeout: 30_000 });
+    return p;
+  };
+  const p = await open({});
+  // EVERY OFFERED ASSET, BY ITS TICKER, WITH ITS COUNT, IN deployment.json's ORDER.
+  const chips = p.locator(".assetChip");
+  expect(await chips.evaluateAll((els) => els.map((e) => e.dataset.asset))).toEqual(offered.map((a) => a.symbol));
+  expect(await chips.evaluateAll((els) => els.map((e) => (e.querySelector("span") || {}).textContent)))
+    .toEqual(offered.map((a) => String(totals[a.token.toLowerCase()].launches)));
+  await expect(p.locator("#assetNote")).toBeHidden();
+  const before = await p.locator(".launch").count();
+
+  // THE FIRST CARD'S ASSET: the list keeps only its launches.
+  const pairOf = (loc) => loc.evaluateAll((els) => els.map((e) => (e.querySelector(".pairBadge") || {}).title));
+  const firstPair = (await pairOf(p.locator(".launch").first()))[0].replace(/^Paired with /, "");
+  const sym = firstPair === "ETH" ? "WETH" : firstPair;
+  await p.click('.assetChip[data-asset="' + sym + '"]');
+  await expect(p.locator('.assetChip[data-asset="' + sym + '"]')).toHaveAttribute("aria-pressed", "true");
+  expect(new URL(p.url()).searchParams.get("asset")).toBe(sym);
+  const kept = await pairOf(p.locator(".launch"));
+  expect(kept.length, "the filter kept no card").toBeGreaterThan(0);
+  expect(new Set(kept), "a card of another asset is still listed").toEqual(new Set(["Paired with " + firstPair]));
+  await expect(p.locator("#assetNote a")).toHaveText("Launch on " + sym + " →");
+
+  // AN ASSET WITH NO LAUNCH: none listed, "Be the first" to its own factory, and what a stock is.
+  await p.click('.assetChip[data-asset="SNDKc"]');
+  await expect(p.locator(".launch")).toHaveCount(0);
+  await expect(p.locator("#grid .none")).toContainText("paired with SNDKc");
+  await expect(p.locator("#assetNote")).toContainText("No SNDKc launch yet.");
+  await expect(p.locator("#assetNote a")).toHaveText("Be the first →");
+  await expect(p.locator("#assetNote a")).toHaveAttribute("href", "/launchpad?factory=" + sndk.factory);
+  await expect(p.locator("#assetNote")).toContainText("SNDKc is a tokenized stock issued by others, not CURB");
+  await expect(p.locator("#assetNote")).toContainText("gives no claim on any share or company");
+
+  // PRESSED AGAIN, THE FILTER IS GONE.
+  await p.click('.assetChip[data-asset="SNDKc"]');
+  await expect(p.locator(".launch")).toHaveCount(before);
+  expect(new URL(p.url()).searchParams.get("asset")).toBeNull();
+  await p.close();
+
+  // A LINK WITH ?asset= OPENS ON IT.
+  const q = await open({ asset: "sndkc" });
+  await expect(q.locator('.assetChip[data-asset="SNDKc"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(q.locator(".launch")).toHaveCount(0);
+  await q.close();
 });
 
 /// A GRADUATED LAUNCH ON THE FRONT PAGE: its change from its pool's price, and

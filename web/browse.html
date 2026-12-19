@@ -81,6 +81,26 @@
     background: rgba(14, 19, 27, .86); backdrop-filter: blur(6px); color: var(--ink); text-decoration: none; }
   .heroCard:hover { border-color: var(--dimmer); }
   .heroCard[hidden] { display: none; }
+  /* THE ASSET STRIP, UNDER THE HEADLINE AND BEFORE THE $CURB CARD (the owner's
+     call, 19 December 2026): the hero wraps, so the headline takes its own row
+     and the strip and the card share the next - the strip first. */
+  .hero { flex-wrap: wrap; align-items: flex-end; }
+  .hero .heroCopy { flex: 1 1 100%; }
+  .assetStrip { position: relative; z-index: 2; flex: 1 1 380px; min-width: 0; }
+  .assetStrip[hidden] { display: none; }
+  .assetHead { font-size: 12.5px; font-weight: 650; color: var(--dim); margin: 0 0 8px; }
+  .assetChips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .assetChip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 6px; border-radius: 999px;
+    background: var(--panel2); border: 1px solid var(--line); color: var(--ink); font: inherit; font-size: 12.5px; cursor: pointer; }
+  .assetChip:hover { border-color: var(--dim); }
+  .assetChip.on { border-color: var(--paint-hi); }
+  .assetChip img { width: 16px; height: 16px; border-radius: 50%; }
+  .assetChip b { font-weight: 650; }
+  .assetChip span { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .assetNote { margin: 10px 0 0; font-size: 13px; color: var(--dim); line-height: 1.5; }
+  .assetNote a { color: var(--ink); font-weight: 650; }
+  .assetNote[hidden] { display: none; }
+  .assetWarn { display: block; margin-top: 4px; font-size: 12px; }
   .heroPic { grid-area: pic; position: relative; width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
     display: grid; place-items: center; }
   .heroPic .tile { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; font-size: 18px; color: #fff; }
@@ -321,9 +341,15 @@
   <section class="hero" id="hero" aria-labelledby="heroTitle">
     <svg class="heroLine" id="heroLine" viewBox="0 0 600 220" preserveAspectRatio="none" aria-hidden="true"></svg>
     <div class="heroCopy">
-      <h1 id="heroTitle">Launch coins paired with ETH, stocks &amp; more</h1>
-      <p>Launch in one transaction, trade from the first block, liquidity locked forever.</p>
+      <h1 id="heroTitle">Launch a coin that can pay its holders</h1>
+      <p id="heroLede">Free to launch, liquidity locked forever. Give your creator tax to your holders: it is paid in the
+        paired asset and sent to them, no claim needed. Pair with ETH, USDC, VIRTUAL, stocks and more.</p>
       <a class="btn" id="heroLaunch" href="/launchpad" data-carry>Launch a token →</a>
+    </div>
+    <div class="assetStrip" id="assetStrip" hidden>
+      <div class="assetHead">Pair with</div>
+      <div class="assetChips" id="assetChips" role="group" aria-label="Paired asset"></div>
+      <p class="assetNote" id="assetNote" hidden></p>
     </div>
     <a class="heroCard" id="heroCard" hidden>
       <span class="heroPic" id="heroPic"></span>
