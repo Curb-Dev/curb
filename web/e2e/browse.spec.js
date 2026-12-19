@@ -2962,8 +2962,36 @@ test("the hero reads its day from the launch's history file and the chain only a
 /// says it in the address (?asset=); an asset with no launch says "Be the
 /// first" with a link that names its factory, and a stock says what it is.
 /// Pressed again, the filter is gone. A link with ?asset= opens on it.
+///
+/// stats.json AS THE INDEX WRITES IT (index-history.ts): an entry for each
+/// launch the registry has, and totals only for the assets that have one - an
+/// asset with none is not in the file at all. Built here from the fork's own
+/// registry, so the file says what the chain says. (This test once served
+/// totals with a 0 for every asset and no launches, which the index never
+/// writes, and missed that the live file left every "Be the first" out.)
+async function statsAsIndexed(chainId) {
+  const registry = await registryOf(APP.lens);
+  const meta = await rpcRaw("anvil_metadata", []).catch(() => null);
+  const from = meta && meta.forkedNetwork ? Number(meta.forkedNetwork.forkBlockNumber) + 1 : 0;
+  const logs = await rpcRaw("eth_getLogs", [{ address: registry, topics: [TOPIC_REGISTERED],
+    fromBlock: "0x" + from.toString(16), toBlock: "latest" }]);
+  const count = await launchCountOf(APP.lens);
+  expect(logs.length, "the registry's records and its launchCount disagree").toBe(count);
+  const launches = {}, totals = {};
+  for (const l of logs) {
+    const token = "0x" + l.topics[1].slice(26).toLowerCase();
+    const quote = (await launchView(APP.lens, token)).quote.toLowerCase();
+    const decimals = Number(BigInt(await rawCall(quote, SEL.decimals)));
+    launches[token] = { quote, quoteDecimals: decimals };
+    const t = totals[quote] || (totals[quote] = { decimals, launches: 0, graduated: 0 });
+    t.launches++;
+  }
+  const head = await rpcRaw("eth_getBlockByNumber", ["latest", false]);
+  return { schema: "curb.stats/1", chainId, generatedAt: { block: parseInt(head.number, 16), timestamp: parseInt(head.timestamp, 16) },
+    launches, totals };
+}
 test("the asset strip lists the offered assets with their counts, filters the list to one, and offers the first launch on an asset with none", async ({ browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const D = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "agents", "deployment.json"), "utf8"));
   const chainId = parseInt(await rpcRaw("eth_chainId", []), 16);
   expect(chainId, "deployment.json is for another chain than this fork's").toBe(D.chainId);
@@ -2972,23 +3000,32 @@ test("the asset strip lists the offered assets with their counts, filters the li
   const config = require("./serve.js").testConfig() +
     "\nObject.assign(window.CURB_SITE, { rpc: " + JSON.stringify(STATE.rpc) + ", chainId: " + chainId +
     ", factories: " + JSON.stringify(offered.map((a) => a.factory)) + " });\n";
-  const totals = Object.fromEntries(offered.map((a, i) => [a.token.toLowerCase(), { decimals: a.decimals, launches: a.symbol === "SNDKc" ? 0 : i + 1 }]));
-  const open = async (query) => {
+  const stats = await statsAsIndexed(chainId);
+  const totals = stats.totals;
+  expect(totals[sndk.token.toLowerCase()], "the fork has an SNDKc launch, so it cannot be the asset with none").toBeUndefined();
+  expect(Object.keys(totals).length, "every offered asset has a launch here, so none is left out").toBeLessThan(offered.length);
+  const open = async (query, file = stats) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await p.route(/\/config\.js(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: config }));
     await p.route("**/sharing/" + chainId + "/stats.json", (route) => route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify({ schema: "curb.stats/1", chainId, generatedAt: 0, launches: {}, totals }) }));
+      body: JSON.stringify(file) }));
     await p.goto("/browse.html?" + new URLSearchParams({ rpc: STATE.rpc, lens: APP.lens, ...query }).toString());
-    await expect(p.locator(".launch").first()).toBeVisible({ timeout: 30_000 });
+    // A LINK ON AN ASSET WITH NO LAUNCH DRAWS NO CARD: there the list says so.
+    if (query.asset) await expect(p.locator("#grid .none")).toContainText("paired with", { timeout: 30_000 });
+    else await expect(p.locator(".launch").first()).toBeVisible({ timeout: 30_000 });
     await expect(p.locator("#assetStrip")).toBeVisible({ timeout: 30_000 });
     return p;
   };
+  const counts = (p) => p.locator(".assetChip").evaluateAll((els) => els.map((e) => {
+    const c = e.querySelector("span");
+    return c ? c.textContent : null;
+  }));
   const p = await open({});
-  // EVERY OFFERED ASSET, BY ITS TICKER, WITH ITS COUNT, IN deployment.json's ORDER.
+  // EVERY OFFERED ASSET, BY ITS TICKER, WITH ITS COUNT, IN deployment.json's
+  // ORDER - and 0 for each the file leaves out, since it holds every launch.
   const chips = p.locator(".assetChip");
   expect(await chips.evaluateAll((els) => els.map((e) => e.dataset.asset))).toEqual(offered.map((a) => a.symbol));
-  expect(await chips.evaluateAll((els) => els.map((e) => (e.querySelector("span") || {}).textContent)))
-    .toEqual(offered.map((a) => String(totals[a.token.toLowerCase()].launches)));
+  expect(await counts(p)).toEqual(offered.map((a) => String((totals[a.token.toLowerCase()] || { launches: 0 }).launches)));
   await expect(p.locator("#assetNote")).toBeHidden();
   const before = await p.locator(".launch").count();
 
@@ -3023,8 +3060,36 @@ test("the asset strip lists the offered assets with their counts, filters the li
   // A LINK WITH ?asset= OPENS ON IT.
   const q = await open({ asset: "sndkc" });
   await expect(q.locator('.assetChip[data-asset="SNDKc"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(q.locator("#grid .none")).toContainText("paired with SNDKc");
   await expect(q.locator(".launch")).toHaveCount(0);
   await q.close();
+
+  // A FILE SHORT OF A LAUNCH - one the index could not read yet, or one made
+  // since it last wrote - does not know an asset it leaves out has none: no
+  // count on its chip, and "Launch on", never "Be the first". An asset it
+  // names keeps its count.
+  const named = (file) => offered.map((a) => {
+    const t = file.totals[a.token.toLowerCase()];
+    return t ? String(t.launches) : null;
+  });
+  const lost = Object.keys(stats.launches)[0];
+  const short = JSON.parse(JSON.stringify(stats));
+  const lostQuote = short.launches[lost].quote;
+  delete short.launches[lost];
+  if (--short.totals[lostQuote].launches === 0) delete short.totals[lostQuote];
+  const s = await open({}, short);
+  await expect.poll(() => counts(s), { timeout: 30_000 }).toEqual(named(short));
+  await s.click('.assetChip[data-asset="SNDKc"]');
+  await expect(s.locator("#assetNote a")).toHaveText("Launch on SNDKc →");
+  await expect(s.locator("#assetNote")).not.toContainText("No SNDKc launch yet.");
+  await s.close();
+
+  // AND ONE WHOSE TOTALS DO NOT ADD UP TO ITS LAUNCHES says no asset has none either.
+  const uneven = JSON.parse(JSON.stringify(stats));
+  delete uneven.totals[lostQuote];
+  const u = await open({}, uneven);
+  await expect.poll(() => counts(u), { timeout: 30_000 }).toEqual(named(uneven));
+  await u.close();
 });
 
 /// A GRADUATED LAUNCH ON THE FRONT PAGE: its change from its pool's price, and

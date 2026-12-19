@@ -2060,10 +2060,32 @@ async function readAssets() {
     a.hidden !== true && listed.includes(a.factory.toLowerCase()) && !hidden.includes(a.factory.toLowerCase()))
     .map((a) => ({ symbol: a.symbol, kind: a.kind, token: a.token.toLowerCase(), factory: a.factory }));
 }
-/// How many launches an asset has, by stats.json; null where it does not say.
+/// How many launches an asset has, by stats.json; null where that is not known.
+///
+/// stats.json NAMES ONLY ASSETS WITH A LAUNCH (index-history.ts totalsOf adds
+/// up the launches it has), so an asset it leaves out has none only when the
+/// file holds every launch: one entry each, its totals adding up to them, and
+/// that many the registry's launchCount read on this visit. A launch the index
+/// could not read yet, or one made since it last wrote, leaves it short, and
+/// then an asset it leaves out, or names with none, is not known to have none.
+function statsWhole() {
+  const j = paid.file;
+  const totals = j && j.totals && typeof j.totals === "object" && !Array.isArray(j.totals) ? j.totals : null;
+  if (!totals || !j.launches || typeof j.launches !== "object" || Array.isArray(j.launches)) return false;
+  const n = Object.keys(j.launches).length;
+  let sum = 0;
+  for (const t of Object.values(totals)) {
+    if (!t || !Number.isSafeInteger(t.launches) || t.launches < 0) return false;
+    sum += t.launches;
+  }
+  return sum === n && Number.isSafeInteger(state.total) && state.total === n;
+}
 function assetCount(a) {
-  const t = paid.file && paid.file.totals && typeof paid.file.totals === "object" ? paid.file.totals[a.token] : null;
-  return t && Number.isSafeInteger(t.launches) && t.launches >= 0 ? t.launches : null;
+  const totals = paid.file && paid.file.totals && typeof paid.file.totals === "object" ? paid.file.totals : null;
+  if (!totals) return null;
+  const t = Object.prototype.hasOwnProperty.call(totals, a.token) ? totals[a.token] : { launches: 0 };
+  const n = t && Number.isSafeInteger(t.launches) && t.launches >= 0 ? t.launches : null;
+  return n === 0 && !statsWhole() ? null : n;
 }
 function startStrip() {
   if (strip.read) return strip.read;
