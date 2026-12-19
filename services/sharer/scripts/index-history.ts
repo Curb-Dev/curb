@@ -113,6 +113,12 @@ export interface HistoryFile {
   routerSold: IndexLog[];
   swaps: IndexLog[];
   fees: IndexLog[];
+  /** EACH LOGGED BLOCK'S TIME, block number (decimal) -> unix seconds, as the
+   *  block's own header says: the creator's and the holders' pages count by
+   *  day and by hour (web/creator-stats.js), and asked of a visitor's endpoint
+   *  that was a request per fifty blocks. A block a run could not time is
+   *  left out and the page reads it itself; absent in files written before. */
+  times?: Record<string, number>;
 }
 
 const pad = (a: string): string => a.toLowerCase().replace(/^0x/, '').padStart(64, '0');
@@ -180,7 +186,13 @@ export function parseFile(bytes: Uint8Array | null, chainId: number, token: stri
     if (j.token !== token.toLowerCase() || j.curve !== curve.toLowerCase()) return null;
     if (!Number.isInteger(j.from) || !Number.isInteger(j.to) || j.to < j.from - 1) return null;
     for (const k of ['curveLogs', 'transfers', 'routerSold', 'swaps', 'fees'] as const) if (!Array.isArray(j[k])) return null;
-    return j;
+    // TIMES ARE KEPT ONLY WELL FORMED: a bad entry is dropped and read again.
+    const t = j.times;
+    const times: Record<string, number> = {};
+    if (t && typeof t === 'object' && !Array.isArray(t)) {
+      for (const [k, v] of Object.entries(t)) if (/^(0|[1-9][0-9]*)$/.test(k) && Number.isSafeInteger(v) && (v as number) > 0) times[k] = v as number;
+    }
+    return { ...j, times };
   } catch {
     return null;
   }
@@ -429,6 +441,36 @@ export async function firstBlockAt(rpc: Rpc, ts: bigint, hi: bigint, hiTs: bigin
   return a;
 }
 
+/** At most this many blocks are timed for one launch in one run; the rest
+ *  wait for the next (a first run over a busy launch's whole life). */
+export const TIMES_PER_RUN = 2000;
+/** THE TIMES OF EVERY BLOCK THE FILE'S LOGS ARE IN: those the old file had,
+ *  and the rest read from the blocks' headers, ten at a time. A header the
+ *  endpoint will not give is left out, for the page to read. */
+export async function blockTimes(rpc: Rpc, f: HistoryFile, known: Record<string, number> = {}): Promise<Record<string, number>> {
+  const blocks = new Set<number>();
+  for (const k of ['curveLogs', 'transfers', 'routerSold', 'swaps', 'fees'] as const) for (const l of f[k]) blocks.add(Number(BigInt(l.blockNumber)));
+  const out: Record<string, number> = {};
+  const want: number[] = [];
+  for (const b of [...blocks].sort((x, y) => x - y)) {
+    const k = String(b);
+    if (known[k]) out[k] = known[k];
+    else want.push(b);
+  }
+  const ask = want.slice(-TIMES_PER_RUN);
+  for (let i = 0; i < ask.length; i += 10) {
+    const part = ask.slice(i, i + 10);
+    const got = await Promise.all(part.map((b) => rpc.request({ method: 'eth_getBlockByNumber', params: ['0x' + b.toString(16), false] })
+      .then((r) => r as { timestamp?: string } | null, () => null)));
+    part.forEach((b, j) => {
+      const r = got[j];
+      if (r && typeof r.timestamp === 'string') { const t = Number(BigInt(r.timestamp)); if (Number.isSafeInteger(t) && t > 0) out[String(b)] = t; }
+    });
+  }
+  // IN BLOCK ORDER, so a file's text is the same however its times were found.
+  return Object.fromEntries(Object.entries(out).sort((x, y) => Number(x[0]) - Number(y[0])));
+}
+
 export interface IndexDeps {
   rpc: Rpc;
   chainId: number;
@@ -527,6 +569,7 @@ export async function indexAll(d: IndexDeps): Promise<{ launches: number; writte
           swaps: merge(old ? old.swaps : [], swaps.map(slim)),
           fees: merge(old ? old.fees : [], fees.map(slim)),
         };
+        file.times = await blockTimes(d.rpc, file, old ? old.times : {});
         await d.write(path, new Uint8Array(Buffer.from(JSON.stringify(file))), `history ${token} to ${to}`);
         checked[token.toLowerCase()] = { curve: curve.toLowerCase(), file: Number(to), to: Number(to) };
         written++;

@@ -524,3 +524,42 @@ test("a distributor that does not answer keeps the launch's numbers as they were
     [T6]: { ...base, holderSharing: null },
   } }), 8453), { [TOKEN]: good, [TOKEN2]: base }, 'the zero address, an amount not in whole units, an amount missing, null');
 });
+
+test("each file carries the time of every block its logs are in, from the blocks' own headers; a later run keeps them and asks only for new blocks", async () => {
+  const s = store();
+  const logs = [
+    log(CURVE, TOPIC.curveBuy, 1001, 0), log(TOKEN, TOPIC.transfer, 1001, 1),
+    log(CURVE, TOPIC.curveSell, 1500, 0), log(TOKEN, TOPIC.transfer, 1600, 0),
+  ];
+  // A CLOCK THAT IS NOT THE BLOCK NUMBER, so a time from anything but the header fails.
+  const ts = (n: number) => 1_700_000_000 + n * 2 + (n % 7);
+  const c = chain({ safe: 2000, logs, ts });
+  await indexAll({ rpc: c.rpc, chainId: 8453, registry: REGISTRY, lens: LENS, read: s.read, write: s.write, log: () => {} });
+  const f1 = s.file(PATH);
+  assert.deepEqual(f1.times, { 1001: ts(1001), 1500: ts(1500), 1600: ts(1600) });
+  assert.deepEqual(Object.keys(f1.times!), ['1001', '1500', '1600'], 'in block order');
+
+  // A NEW TRADE: its block is timed; the three already known are not asked again.
+  logs.push(log(CURVE, TOPIC.curveBuy, 2100, 0));
+  const c2 = chain({ safe: 2200, logs, ts });
+  await indexAll({ rpc: c2.rpc, chainId: 8453, registry: REGISTRY, lens: LENS, read: s.read, write: s.write, log: () => {} });
+  assert.deepEqual(s.file(PATH).times, { 1001: ts(1001), 1500: ts(1500), 1600: ts(1600), 2100: ts(2100) });
+  const headers = c2.calls.filter((x) => x.method === 'eth_getBlockByNumber' && x.params[0] !== 'safe').map((x) => Number(BigInt(x.params[0])));
+  assert.ok(headers.includes(2100), 'the new block was timed');
+  for (const b of [1001, 1500, 1600]) assert.ok(!headers.includes(b), 'block ' + b + ' was asked again');
+
+  // A HEADER THE ENDPOINT WILL NOT GIVE is left out, and a bad entry in an old file is not kept.
+  const old = s.file(PATH);
+  (old.times as any)['1500'] = -1;
+  s.files.set(PATH, new Uint8Array(Buffer.from(JSON.stringify(old))));
+  logs.push(log(CURVE, TOPIC.curveBuy, 2300, 0));
+  const c3 = chain({ safe: 2400, logs, ts });
+  const real = c3.rpc.request.bind(c3.rpc);
+  c3.rpc.request = async (q: any) => {
+    if (q.method === 'eth_getBlockByNumber' && q.params[0] === hex(2300)) throw new Error('header refused');
+    return real(q);
+  };
+  await indexAll({ rpc: c3.rpc, chainId: 8453, registry: REGISTRY, lens: LENS, read: s.read, write: s.write, log: () => {} });
+  assert.deepEqual(s.file(PATH).times, { 1001: ts(1001), 1500: ts(1500), 1600: ts(1600), 2100: ts(2100) });
+  assert.equal(parseFile(new Uint8Array(Buffer.from(JSON.stringify({ ...old, times: { 5: 'x', '-1': 3, 7: 9 } }))), 8453, TOKEN, CURVE)!.times!['7'], 9);
+});
