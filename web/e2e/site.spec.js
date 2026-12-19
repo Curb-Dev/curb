@@ -104,10 +104,30 @@ test("every page carries the same bar, and no page throws", async ({ page }) => 
       expect(await page.locator("#wallet").count(), url + ": #wallet is not unique").toBe(1);
       expect(await page.locator("main #connect").count(), url + ": #connect left <main>").toBe(1);
     }
-    // AT PHONE WIDTH TOO: the bar wraps into two rows and never takes the page sideways.
-    await page.setViewportSize({ width: 375, height: 800 });
-    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(over, url + ": the page scrolls sideways at 375px").toBeLessThanOrEqual(0);
+    // AT EVERY WIDTH, a phone's included: the bar stays inside its own box and
+    // never takes the page sideways. Each width is just past one of the bar's
+    // steps (topbar.css), where it is widest for what it shows; it ran past its
+    // box from 1599px down and took the page sideways below 1180px.
+    for (const width of [375, 760, 901, 1101, 1181, 1280, 1440, 1600]) {
+      await page.setViewportSize({ width, height: 800 });
+      const fit = await page.evaluate(() => {
+        const inner = document.querySelector("#siteBar .cbInner");
+        const r = inner.getBoundingClientRect();
+        const edge = r.right - parseFloat(getComputedStyle(inner).paddingRight);
+        // THE PAGES' ROW ON A PHONE SCROLLS SIDEWAYS ON ITS OWN, by design: what it holds is not past the bar.
+        const row = document.querySelector("#siteBar .cbNav");
+        const scrolls = getComputedStyle(row).overflowX === "auto";
+        let right = 0;
+        for (const e of inner.querySelectorAll("*")) {
+          if (scrolls && row.contains(e) && e !== row) continue;
+          const b = e.getBoundingClientRect();
+          if (b.width && b.right > right) right = b.right;
+        }
+        return { past: Math.round(right - edge), page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      expect(fit.page, url + ": the page scrolls sideways at " + width + "px").toBeLessThanOrEqual(0);
+      expect(fit.past, url + ": the bar runs past its box at " + width + "px").toBeLessThanOrEqual(0);
+    }
     await page.setViewportSize({ width: 1440, height: 900 });
   }
   expect(errors, "a page threw").toEqual([]);
@@ -1015,7 +1035,7 @@ test("every transaction the site sends carries CURB's Base Builder Code, and not
 // the .html addresses still work, and the two hosts and the test server agree.
 test("every page answers by its name, a slash after it is sent on, and the hosts say the same", async ({ page, request }) => {
   const NAMES = { launchpad: "app.html", launches: "browse.html", curb: "curb.html", docs: "docs.html",
-    migrate: "migrate.html", terms: "terms.html", sharing: "sharing.html" };
+    migrate: "migrate.html", terms: "terms.html", sharing: "sharing.html", markets: "markets.html" };
   const titleOf = (file) => (fs.readFileSync(path.join(__dirname, "..", file), "utf8").match(/<title>([^<]*)<\/title>/) || [])[1];
   for (const [name, file] of Object.entries(NAMES)) {
     const res = await request.get("/" + name);
@@ -1043,7 +1063,7 @@ test("every page answers by its name, a slash after it is sent on, and the hosts
   await page.goto("/docs");
   await barReady(page);
   expect(await page.locator("#siteBar .cbNav a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))))
-    .toEqual(["/curb", "/launches", "/sharing", "/docs"]);
+    .toEqual(["/curb", "/launches", "/markets", "/sharing", "/docs"]);
   expect(await page.locator("#siteBar .cbBrand").getAttribute("href")).toBe("/");
   expect(await page.locator("#siteBar .cbCta").getAttribute("href")).toBe("/launchpad");
   await page.locator("#siteBar .cbCta").click();

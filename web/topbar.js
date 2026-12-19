@@ -238,7 +238,10 @@ const actions = el("div", { class: "cbActions" });
 // SEARCH ON EVERY PAGE. It was the launches page's own and searched only the
 // cards that page had loaded; it is the bar's now (search.js), with its own read
 // of the registry, so it works wherever the bar is.
-const searchBtn = el("button", { class: "cbSearch", id: "barSearch", type: "button", "aria-label": "Search launches", html: SEARCH_ICON });
+// THE SHORTCUT ON HOVER TOO: below 1440px the button is its icon alone and the
+// badge that says Ctrl K is not drawn (topbar.css).
+const searchBtn = el("button", { class: "cbSearch", id: "barSearch", type: "button", "aria-label": "Search launches",
+  title: "Search launches (Ctrl K)", html: SEARCH_ICON });
 searchBtn.append(el("span", { class: "what", text: "Search" }), el("kbd", { text: "Ctrl K" }));
 actions.append(searchBtn);
 actions.append(el("a", { class: "cbIcon", href: "https://x.com/curbfun", target: "_blank", rel: "noreferrer noopener", "aria-label": "Curb on X", html: X_ICON }));
