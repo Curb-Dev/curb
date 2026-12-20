@@ -251,6 +251,7 @@ function addCommunities() {
   if (after) after.after(a); else nav.append(a);
   // SEVEN PAGES: the bar makes room by hiding its socials at mid widths (topbar.css).
   host.classList.add("cbSeven");
+  requestAnimationFrame(revealCurrentPage);
 }
 (function communitiesItem() {
   if (PAGE === "communities") { addCommunities(); return; }
@@ -316,6 +317,17 @@ actions.append(el("div", { class: "cbWallet" }, [btn, menu, pickBox, note]));
 
 host.textContent = "";
 host.append(el("div", { class: "cbInner" }, [brand, nav, actions]));
+
+// Reveal the selected tab on a phone without scrolling the document or
+// disturbing an anchor jump to a section of the page.
+function revealCurrentPage() {
+  const current = nav.querySelector('[aria-current="page"]');
+  if (!current || nav.scrollWidth <= nav.clientWidth) return;
+  const tab = current.getBoundingClientRect();
+  const box = nav.getBoundingClientRect();
+  if (tab.right > box.right || tab.left < box.left) nav.scrollLeft += tab.left - box.left - (box.width - tab.width) / 2;
+}
+requestAnimationFrame(revealCurrentPage);
 
 // THE INCIDENT NOTICE (config.js banner): one line under the bar on every
 // page, as text - it is typed into a file on the day something went wrong, and

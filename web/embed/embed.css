@@ -3,14 +3,14 @@
    setting unless the embedder picks one (?theme=light|dark), and never scroll. */
 :root {
   color-scheme: dark;
-  --bg: #0e131b; --line: #1d2633; --ink: #eef2f7; --dim: #94a0b0;
-  --paint: #0052ff; --paint-hi: #2a6dff; --good: #3ddc97; --track: #1b2431;
+  --bg: #101113; --line: #2b2c31; --ink: #fafafa; --dim: #acafb8;
+  --paint: #ffae29; --paint-hi: #ffc05d; --good: #4ad7a0; --track: #292a2f;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) { color-scheme: light; --bg: #ffffff; --line: #dfe4ec; --ink: #0c1320; --dim: #5b6678; --good: #0f9d63; --track: #e8edf4; }
+  :root:not([data-theme="dark"]) { color-scheme: light; --paint-hi: #874700; --bg: #ffffff; --line: #dfe4ec; --ink: #0c1320; --dim: #5b6678; --good: #0f9d63; --track: #e8edf4; }
 }
-:root[data-theme="light"] { color-scheme: light; --bg: #ffffff; --line: #dfe4ec; --ink: #0c1320; --dim: #5b6678; --good: #0f9d63; --track: #e8edf4; }
+:root[data-theme="light"] { color-scheme: light; --paint-hi: #874700; --bg: #ffffff; --line: #dfe4ec; --ink: #0c1320; --dim: #5b6678; --good: #0f9d63; --track: #e8edf4; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--ink); }
 a { color: inherit; text-decoration: none; }
@@ -18,11 +18,11 @@ a { color: inherit; text-decoration: none; }
 
 /* ---- THE CARD */
 .ebCard { display: flex; flex-direction: column; gap: 12px; height: 100%; padding: 14px 16px; border: 1px solid var(--line);
-  border-radius: 14px; background: var(--bg); }
+  border-radius: 16px; background: radial-gradient(ellipse at top right, #ffae2915, transparent 55%), var(--bg); }
 .ebCard:hover { border-color: var(--paint); }
 .ebTop { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ebMark { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-weight: 800;
-  font-size: 13px; color: #fff; background: var(--paint); letter-spacing: .02em; }
+  font-size: 13px; color: #191101; background: var(--paint); letter-spacing: .02em; }
 .ebNames { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .ebNames b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ebNames span { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -45,9 +45,9 @@ a { color: inherit; text-decoration: none; }
 /* ---- THE BUTTON */
 body.ebButtonPage { display: grid; place-items: center; }
 .ebButton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px;
-  border-radius: 11px; background: var(--paint); color: #fff; font-size: 15px; font-weight: 700; white-space: nowrap;
+  border-radius: 11px; background: var(--paint); color: #191101; font-size: 15px; font-weight: 700; white-space: nowrap;
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.ebButton:hover { background: var(--paint-hi); }
+.ebButton:hover { background: #ffc668; }
 .ebButton img { width: 20px; height: 20px; flex: none; }
 /* Two lines: the action, then who runs it - small, and never wider than the frame. */
 .ebButtonText { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.15; padding: 6px 0; }

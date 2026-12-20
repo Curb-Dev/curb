@@ -80,7 +80,6 @@
   h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.01em; }
   h2 { font-size: 14px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); }
   p.note { font-size: 12.5px; line-height: 1.6; color: var(--dim); margin: 8px 0 0; }
-  p.lede { font-size: 13.5px; line-height: 1.65; color: var(--dim); margin: 0 0 22px; max-width: 68ch; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
     padding: 28px; margin: 0 0 28px; }
   label { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dimmer); margin: 0 0 5px; }
@@ -419,7 +418,6 @@
      outranks the browser's own [hidden] rule. */
   #tokenView [hidden] { display: none !important; }
   html.tokenView #tokenView { display: block; }
-  html.tokenView main > h1, html.tokenView main > .lede,
   html.tokenView #wherePanel, html.tokenView #create-launch, html.tokenView #launchPanel, html.tokenView #policyNote { display: none; }
   html.tokenView #readmsg { margin-bottom: 14px; }
 
@@ -644,17 +642,12 @@
     .tvChart { height: 240px; }
   }
 </style>
+<link rel="stylesheet" href="/curb.css" />
 </head>
-<body>
+<body class="page-app">
 <header id="siteBar" data-page="app"></header>
 <script src="/topbar.js"></script>
 <main>
-  <h1>Curb — the whole flow</h1>
-  <p class="lede">
-    Create a launch, trade it on the curve, cross the threshold, complete the move into the pool, then trade the
-    pool. Every number here is read from the chain and every button sends a transaction that is mined; results are
-    taken from the receipt and from balances before and after, never from what was asked for.
-  </p>
 
   <!-- TWO AREAS, ON PURPOSE. What a transaction did is not the same kind of
        thing as a complaint about what is in the form, and a page with one line
@@ -896,8 +889,10 @@
          summary in a column beside them, the button at the foot of the
          summary. -->
     <div class="launchHead">
-      <h2 class="launchTitle">Launch a token</h2>
-      </div>
+      <div class="studioKicker">Launch Studio</div>
+      <h1 class="launchTitle">Launch a token</h1>
+      <p class="launchLede">Choose your pair and review the tax and fee recipient before signing.</p>
+    </div>
 
     <div class="launchGrid">
       <div class="launchMain">

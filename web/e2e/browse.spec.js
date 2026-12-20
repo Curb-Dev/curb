@@ -2449,7 +2449,7 @@ test("Just bought on a real chain: a launch bought now jumps to the top within o
 });
 
 // ================================================================== the hero
-test("the hero: one line and the Launch button, and the registry's first launch as a card with its market cap, its day's change and its price line", async ({ browser }) => {
+test("the hero: launch and markets links, the registry's featured card, its market cap, daily change and price line", async ({ browser }) => {
   test.setTimeout(300_000);
   const STUB = fs.readFileSync(path.join(__dirname, "..", "wallet-stub.js"), "utf8");
   const OWNER = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
@@ -2517,8 +2517,9 @@ test("the hero: one line and the Launch button, and the registry's first launch 
     expect(picked.eth, "no launch in the registry's first page is paired with ETH, so this proves nothing").not.toBeNull();
     const first = picked.eth;
     await expect(p.locator("#heroPairSym")).toHaveText("ETH", { timeout: 30_000 });
-    await expect(p.locator("#heroTitle")).toHaveText("Launch a coin that can pay its holders");
+    await expect(p.locator("#heroTitle")).toHaveText("Launch a token. Choose its pair.");
     await expect(p.locator("#heroLede")).toContainText("no claim needed");
+    await expect(p.locator(".marketLink")).toHaveAttribute("href", /^\/markets(?:\?|$)/);
     await expect(p.locator("#heroLaunch")).toHaveAttribute("href", /^\/launchpad\?.*lens=/);
     const card = p.locator("#heroCard");
     await expect(card).toBeVisible({ timeout: 30_000 });
@@ -2578,13 +2579,13 @@ test("the hero: one line and the Launch button, and the registry's first launch 
     await expect(f.locator("#heroChg")).not.toHaveText("+0.0%");
     await f.close();
 
-    // ON A PHONE: the card under the words, no line, no sentence.
+    // ON A PHONE: the card under the words, no line, with the pair explanation.
     const m = await open({ width: 375, height: 812 });
     await featuring(m, token);
     await m.goto(heroUrl(APP.lens, { featured: token }));
     await expect(m.locator("#heroCard")).toBeVisible({ timeout: 30_000 });
     await expect(m.locator("#heroLine")).toBeHidden();
-    await expect(m.locator(".heroCopy p")).toBeHidden();
+    await expect(m.locator(".heroCopy p")).toBeVisible();
     const copy = await m.locator(".heroCopy").boundingBox();
     const box = await m.locator("#heroCard").boundingBox();
     expect(box.y, "the card is not under the words on a phone").toBeGreaterThanOrEqual(copy.y + copy.height - 1);
@@ -3028,6 +3029,33 @@ test("the asset strip lists the offered assets with their counts, filters the li
   expect(await counts(p)).toEqual(offered.map((a) => String((totals[a.token.toLowerCase()] || { launches: 0 }).launches)));
   await expect(p.locator("#assetNote")).toBeHidden();
   const before = await p.locator(".launch").count();
+
+  // The pair selector expands in place. Filtering and watching are separate:
+  // a star must never open the token behind it or modify the registry count.
+  const toggle = p.locator("#pairToggle");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(p.locator("#assetStrip")).toHaveClass(/\bexpanded\b/);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  const star = p.locator(".launch .watchStar").first();
+  const watched = await star.getAttribute("data-token");
+  const total = await p.locator("#statTotal").textContent();
+  await star.press("Enter");
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+  expect(await p.evaluate((t) => window.CurbPersonal.watching(t), watched)).toBe(true);
+  await p.locator("#watchOnly").click();
+  await expect(p.locator(".launch")).toHaveCount(1);
+  await expect(star).toHaveAttribute("data-token", watched);
+  await star.click();
+  await expect(p.locator(".launch")).toHaveCount(0);
+  await expect(p.locator("#statTotal")).toHaveText(total);
+  await p.locator("#watchOnly").click();
+  await expect(p.locator(".launch")).toHaveCount(before);
+  await p.locator("#exploreSearch").click();
+  await expect(p.locator("#cbSearch")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await expect(p.locator("#cbSearch")).toBeHidden();
 
   // THE FIRST CARD'S ASSET: the list keeps only its launches.
   const pairOf = (loc) => loc.evaluateAll((els) => els.map((e) => (e.querySelector(".pairBadge") || {}).title));

@@ -15,11 +15,8 @@
 // (Logs ARE read for one thing, the launch TIMES - see readTimes - and only
 // after the cards are drawn, bounded, and never for the list itself.)
 //
-// THE LOOK IS AN EXPLORE GRID, after PONS (the owner's call): a square picture
-// per launch with its paired asset's badge on it, the name, the $SYMBOL, the
-// market cap in dollars, a thin bar to graduation and a footer with the short
-// address and how long ago it launched. Sorted and filtered here, over what has
-// been read - there is no indexer to ask.
+// The responsive list sorts and filters loaded rows locally. Watchlist uses
+// the same browser-local records as Portfolio, without changing the registry count.
 (function () {
 
 const { keccak256 } = window.CurbKeccak;
@@ -1269,7 +1266,15 @@ function cardOf(v) {
   el.dataset.status = String(v.status);
   el.dataset.index = String(v.index);
 
-  // ---- the picture, edge to edge, with the letter tile under it
+  // A single delegated watch listener keeps detached rows out of the event tree.
+  const star = document.createElement("button");
+  star.type = "button";
+  star.className = "watchStar";
+  star.dataset.token = v.token.toLowerCase();
+  star.dataset.sym = v.sym || "";
+  if (window.CurbPersonal) el.appendChild(star);
+
+  // ---- the picture with the letter tile under it
   const pic = document.createElement("div");
   pic.className = "pic";
   const hue = hueOf(v.token);
@@ -1293,10 +1298,7 @@ function cardOf(v) {
     pic.appendChild(im);
   }
 
-  // ---- the paired asset's round badge and its symbol, on the picture's corner
-  // where PONS puts its "V2", so a stock pair and a coin pair are told apart at
-  // a glance. The disc's letters are under the logo, and stay if the file is
-  // missing or will not load.
+  // The pair has a separate column beside the token.
   const qs = v.quoteSym || "";
   const badge = document.createElement("span");
   badge.className = "pairBadge";
@@ -1321,8 +1323,7 @@ function cardOf(v) {
     name.textContent = displaySymbol(qs);
     badge.appendChild(name);
   }
-  pic.appendChild(badge);
-  el.appendChild(pic);
+  el.append(pic, badge);
 
   // ---- the words
   const info = document.createElement("div");
@@ -2120,7 +2121,7 @@ function drawStrip() {
     img.src = assetLogo(a.symbol);
     img.addEventListener("error", () => img.remove());
     const name = document.createElement("b");
-    name.textContent = a.symbol;
+    name.textContent = displaySymbol(a.symbol);
     b.append(img, name);
     const n = assetCount(a);
     if (n !== null) {
@@ -2129,16 +2130,26 @@ function drawStrip() {
       b.append(c);
     }
     b.onclick = () => {
+      const focused = document.activeElement === b;
       strip.asset = strip.asset === a.token ? "" : a.token;
       const u = new URL(location.href);
       if (strip.asset) u.searchParams.set("asset", a.symbol); else u.searchParams.delete("asset");
       history.replaceState(null, "", u.pathname + u.search + u.hash);
       drawStrip();
+      if (focused) $("assetChips").querySelector('[data-asset="' + a.symbol + '"]')?.focus({ preventScroll: true });
       if (state.rows.length) render();
     };
     return b;
   });
-  $("assetChips").replaceChildren(...chips);
+  const rail = $("assetChips");
+  rail.replaceChildren(...chips);
+  const toggle = $("pairToggle");
+  toggle.hidden = chips.length < 2;
+  if (toggle.getAttribute("aria-expanded") === "false") toggle.textContent = "All " + chips.length + " ↓";
+  const selected = rail.querySelector(".on");
+  if (selected && !box.classList.contains("expanded")) {
+    rail.scrollLeft += selected.getBoundingClientRect().left - rail.getBoundingClientRect().left - (rail.clientWidth - selected.offsetWidth) / 2;
+  }
   // THE CHOSEN ASSET: "be the first" where it has no launch, the way to launch
   // on it either way, and for a stock what it is and is not.
   const note = $("assetNote");
@@ -2389,10 +2400,26 @@ function shelfCard({ v, figure, sub, bar, title }) {
   return a;
 }
 
+function watchedTokens() {
+  return new Set((window.CurbPersonal?.watchList() || []).map((x) => x.token));
+}
+function watchingOnly() {
+  return $("watchOnly").getAttribute("aria-pressed") === "true";
+}
+function paintStars(watched) {
+  for (const b of $("grid").querySelectorAll(".watchStar")) {
+    const on = watched.has(b.dataset.token);
+    b.textContent = on ? "★" : "☆";
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", (on ? "Stop watching " : "Watch ") + (b.dataset.sym || b.dataset.token));
+  }
+}
 function render() {
   const all = state.rows;
   const { rows: inWindow, pending, unknown } = inRange(all);
-  const rows = sortRows(byAsset(byStatus(inWindow)));
+  const watched = watchedTokens();
+  const visible = sortRows(byAsset(byStatus(inWindow)));
+  const rows = watchingOnly() ? visible.filter((v) => watched.has(v.token.toLowerCase())) : visible;
   const grid = $("grid");
   const els = rows.map(cardOf);
   // The age line depends on the order ("bought …" in Just bought).
@@ -2409,9 +2436,13 @@ function render() {
       : inWindow.length === 0
         ? `No launch among the ${all.length} loaded was made in ${RANGE_WORDS[state.range] || "this window"}.` + further
         : `No launch among the ${all.length} loaded is ${[STATUS_WORDS[which], stripWords()].filter(Boolean).join(" and ") || "here"}.` + further;
+    if (watchingOnly() && visible.length) none.textContent = watched.size
+      ? "No watched token matches these filters in the loaded results." + further
+      : "Star a token to keep it on your watchlist in this browser.";
     els.push(none);
   }
   grid.replaceChildren(...els);
+  paintStars(watched);
 
   const waiting = all.filter((v) => v.status === 2);
   drawWaiting(waiting);
@@ -2519,6 +2550,28 @@ function setOn(selector, on) {
 }
 
 function boot() {
+  $("exploreSearch").onclick = () => $("barSearch")?.click();
+  $("pairToggle").onclick = (e) => {
+    const expanded = $("assetStrip").classList.toggle("expanded");
+    e.currentTarget.setAttribute("aria-expanded", String(expanded));
+    e.currentTarget.textContent = expanded ? "Less ↑" : "All " + strip.assets.length + " ↓";
+    if (!expanded) $("assetChips").querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "center" });
+  };
+  $("watchOnly").disabled = !window.CurbPersonal;
+  $("watchOnly").onclick = () => {
+    $("watchOnly").setAttribute("aria-pressed", String(!watchingOnly()));
+    if (state.rows.length) render();
+  };
+  $("grid").addEventListener("click", (event) => {
+    const b = event.target.closest(".watchStar");
+    if (!b) return;
+    const p = window.CurbPersonal;
+    p.setWatching(b.dataset.token, !p.watching(b.dataset.token), b.dataset.sym);
+  });
+  window.addEventListener("curb:watch", () => {
+    if (watchingOnly() && state.rows.length) render();
+    else paintStars(watchedTokens());
+  });
   const pair = window.CurbBar ? window.CurbBar.config() : { rpc: "", lens: "" };
   cfg.rpc = pair.rpc || "";
   cfg.lens = pair.lens || "";
