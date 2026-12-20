@@ -385,6 +385,75 @@ test("the portfolio's balances are the chain's, for every launch, and what an ad
   await c.close();
 });
 
+/// THE NODE, WITH balanceOf ON THE GIVEN TOKENS ANSWERING AN ERROR: every
+/// other call goes through as it is. Without multicall.js (as prod.spec's cold
+/// visit), so that each call is its own entry in a JSON-RPC batch.
+async function failBalances(p, tokens) {
+  await p.route(/\/multicall\.js(\?.*)?$/, (route) =>
+    route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: "/* nothing gathered */" }));
+  const bad = new Set(tokens.map((t) => t.toLowerCase()));
+  const hit = (q) => q && q.method === "eth_call" && q.params && q.params[0] && String(q.params[0].data || "").startsWith("0x70a08231") &&
+    bad.has(String(q.params[0].to || "").toLowerCase());
+  await p.route((u) => u.href.replace(/\/$/, "") === STATE.rpc.replace(/\/$/, ""), async (route) => {
+    const req = route.request();
+    if (req.method() !== "POST") return route.continue();
+    let body;
+    try { body = JSON.parse(req.postData() || "null"); } catch { return route.continue(); }
+    const list = Array.isArray(body) ? body : [body];
+    if (!list.some(hit)) return route.continue();
+    const res = await route.fetch();
+    const got = await res.json();
+    const out = (Array.isArray(got) ? got : [got]).map((x) => {
+      const q = list.find((y) => y && y.id === x.id);
+      return hit(q) ? { jsonrpc: "2.0", id: x.id, error: { code: -32000, message: "header not found" } } : x;
+    });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Array.isArray(got) ? out : out[0]) });
+  });
+}
+
+// A BALANCE NOT READ IS NOT A BALANCE OF 0 (Codex, final review 02): none
+// read is "could not be read", never "$0" and "No Curb tokens held"; some not
+// read is the rest, with how many were not; a true zero stays zero.
+test("the portfolio says which balances it could not read - none read is not $0, some not read are counted", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const all = (await lensLaunches(APP.lens)).launches.map((x) => x.token);
+  const open = async (who, fail) => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    p.errors = [];
+    p.on("pageerror", (e) => p.errors.push(e.message));
+    await p.route(/\/config\.js(\?.*)?$/, (r) => r.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: F.config }));
+    if (fail.length) await failBalances(p, fail);
+    await p.goto("/portfolio?a=" + who);
+    await expect(p.locator("#portfolioPage")).toHaveAttribute("data-ready", "true", { timeout: 90_000 });
+    return p;
+  };
+  // NONE READ.
+  const none = await open(F.buyer, all);
+  await expect(none.locator('#pTiles [data-k="value"] .v')).toHaveText("—");
+  await expect(none.locator('#pTiles [data-k="value"] .s')).toContainText("balances could not be read");
+  await expect(none.locator('#pTiles [data-k="held"] .v')).toHaveText("—");
+  await expect(none.locator("#pHold")).toContainText("None of the " + all.length + " balances could be read just now.");
+  await expect(none.locator("#pHold")).not.toContainText("No Curb tokens held");
+  expect(none.errors).toEqual([]);
+  await none.close();
+  // ONE OF THE TWO HELD NOT READ: the other is listed, and the one is counted.
+  const some = await open(F.buyer, [F.a.token]);
+  await expect(some.locator("#pHold tbody tr")).toHaveCount(1);
+  expect(await some.locator("#pHold tbody tr").getAttribute("data-token")).toBe(F.b.token);
+  await expect(some.locator('#pTiles [data-k="held"] .v')).toHaveText("1");
+  await expect(some.locator('#pTiles [data-k="held"] .s')).toHaveText("1 balance not read");
+  await expect(some.locator('#pTiles [data-k="value"] .s')).toContainText("1 balance not read");
+  await expect(some.locator("#pHold")).toContainText("1 of the " + all.length + " balances could not be read just now");
+  await some.close();
+  // A TRUE ZERO, ALL READ.
+  const zero = await open(named("holds nothing"), []);
+  await expect(zero.locator("#pHold")).toContainText("No Curb tokens held.");
+  await expect(zero.locator('#pTiles [data-k="value"] .v')).toHaveText("$0");
+  await expect(zero.locator('#pTiles [data-k="held"] .v')).toHaveText("0");
+  await expect(zero.locator('[data-k="unread"]')).toHaveCount(0);
+  await zero.close();
+});
+
 // ------------------------------------------------------------- the watch list
 test("a star keeps a token watched across a reload, and the portfolio shows it", async ({ browser }) => {
   test.setTimeout(120_000);

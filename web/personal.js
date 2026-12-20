@@ -215,8 +215,13 @@ async function readCut(r, graduator, x) {
 async function readClaimable(r, creator, launches) {
   const escrows = await r.calls(launches.map((x) => ({ to: x.curve, data: SEL.feeEscrow })));
   const holds = new Map(); // "escrow|asset" or "hook|asset" -> { to, data, asset, kind }
+  // AN ESCROW ADDRESS THAT DID NOT ANSWER is a figure not read, not an escrow
+  // of nothing (Codex, final review 06): its asset is counted failed below. A
+  // curve that answers the zero address has no escrow, and that is read.
+  const lookupFailed = [];
   launches.forEach((x, i) => {
     const e = escrows[i] ? addr(escrows[i]) : null;
+    if (!e) lookupFailed.push(x.quote);
     if (e && !same(e, ZERO)) holds.set("e|" + e.toLowerCase() + "|" + x.quote, { to: e, data: SEL.escrowBalanceOf + pad(creator) + pad(x.quote), asset: x.quote, kind: "escrow" });
     if (x.hook && !same(x.hook, ZERO)) holds.set("h|" + x.hook + "|" + x.quote, { to: x.hook, data: SEL.owed + pad(creator) + pad(x.quote), asset: x.quote, kind: "hook" });
   });
@@ -231,6 +236,7 @@ async function readClaimable(r, creator, launches) {
   const out = new Map();
   const of = (q) => { if (!out.has(q)) out.set(q, { amount: 0n, escrow: 0n, hook: 0n, unswept: 0n, read: 0, failed: 0 }); return out.get(q); };
   for (const x of launches) of(x.quote);
+  for (const q of lookupFailed) of(q).failed++;
   list.forEach((h, i) => {
     const o = of(h.asset);
     const v = held[i] ? big(held[i]) : null;

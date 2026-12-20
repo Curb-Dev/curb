@@ -89,6 +89,16 @@ async function load(who) {
 // ------------------------------------------------------------------ drawing
 const S = { data: null, run: 0 };
 
+/// HOW MANY OF THE LAUNCHES' BALANCES DID NOT ANSWER (Codex, final review 02):
+/// a balance unread is not a balance of 0. An unread one is never in the list
+/// or its total, and the page says how many there were - all of them unread
+/// is "could not be read", never "$0" and "No Curb tokens held".
+function unreadBalances() {
+  const d = S.data;
+  const rows = d.market.rows;
+  return { of: rows.length, unread: rows.filter((m) => { const b = d.bal.get(m.x.token); return b === null || b === undefined; }).length };
+}
+
 function heldRows() {
   const d = S.data;
   return d.market.rows.map((m) => {
@@ -103,16 +113,27 @@ function drawTiles(held, made) {
   const d = S.data;
   const total = held.reduce((t, h) => t + (isFinite(h.value) ? h.value : 0), 0);
   const unpriced = held.filter((h) => !isFinite(h.value)).length;
+  const { of, unread } = unreadBalances();
+  const none = of > 0 && unread === of;
+  // EACH WARNING ITS OWN: balances not read, then tokens not priced in dollars.
+  const holdSub = [unread ? (none ? "balances could not be read" : unread + " balance" + (unread === 1 ? "" : "s") + " not read") : "",
+    unpriced ? unpriced + " not priced in dollars" : ""].filter(Boolean).join(" · ") || "at prices now";
+  // A FEE LINE NOT READ - a token that did not answer, or a figure or a price
+  // missing from one - is counted as not read, not as $0.
   const sum = (k) => {
-    let t = 0, any = false;
-    for (const l of d.fees) if (l.per !== null && l[k] !== null) { t += P.toFloat(l[k], l.qd) * l.per; any = true; }
-    return any ? P.usd(t) : d.fees.length ? "—" : "$0";
+    let t = 0, any = false, missing = d.feesFailed || 0;
+    for (const l of d.fees) {
+      if (l.per !== null && l[k] !== null) { t += P.toFloat(l[k], l.qd) * l.per; any = true; } else missing++;
+    }
+    return { value: any ? P.usd(t) : missing ? "—" : "$0", missing };
   };
+  const feeSub = (said, f) => f.missing ? said + " · " + f.missing + " not read" : said;
+  const earned = sum("earned0"), claim = sum("claim0");
   const tiles = [
-    ["value", "Holdings", P.usd(total), unpriced ? unpriced + " not priced in dollars" : "at prices now"],
-    ["held", "Tokens held", P.count(held.length), ""],
-    ["earned", "Holder fees earned", sum("earned0"), "from tokens that share fees"],
-    ["claimable", "Claimable fees", sum("claim0"), "claim on Holder fees"],
+    ["value", "Holdings", none ? "—" : P.usd(total), holdSub],
+    ["held", "Tokens held", none ? "—" : P.count(held.length), unread && !none ? unread + " balance" + (unread === 1 ? "" : "s") + " not read" : ""],
+    ["earned", "Holder fees earned", earned.value, feeSub("from tokens that share fees", earned)],
+    ["claimable", "Claimable fees", claim.value, feeSub("claim on Holder fees", claim)],
     ["made", "Launched", P.count(made.length), made.length ? "see the creator dashboard" : ""],
     ["watching", "Watching", P.count(P.watchList().length), "in this browser"],
   ];
@@ -128,7 +149,16 @@ function priceText(r) {
 }
 
 function drawHeld(held) {
-  if (!held.length) { $("pHold").replaceChildren(el("p", { class: "pEmpty", text: "No Curb tokens held." })); return; }
+  const { of, unread } = unreadBalances();
+  const unreadNote = unread ? el("p", { class: "pNote", "data-k": "unread", text: unread === of
+    ? "None of the " + of + " balances could be read just now. Try again in a moment."
+    : unread + " of the " + of + " balances could not be read just now; those tokens are not in this list or its total." }) : null;
+  if (!held.length) {
+    $("pHold").replaceChildren(unread === of && of > 0 ? unreadNote
+      : el("p", { class: "pEmpty", text: unread ? "No Curb tokens held among the balances read." : "No Curb tokens held." }),
+      unread && unread < of ? unreadNote : "");
+    return;
+  }
   const head = el("tr", {}, ["Token", "Balance", "Price", "Value", ""].map((t) => el("th", { text: t })));
   const body = held.map((h) => el("tr", { "data-token": h.x.token, "data-balance": h.balance.toString() }, [
     el("td", {}, tokenCell(h, h.x.status === 3 ? el("span", { class: "pChip grad", text: "Graduated" }) : null)),
@@ -137,7 +167,7 @@ function drawHeld(held) {
     el("td", { "data-label": "Value", "data-k": "value", text: isFinite(h.value) ? P.usd(h.value) : "—" }),
     el("td", { "data-label": "Watch" }, P.starButton(h.x.token, h.sym)),
   ]));
-  $("pHold").replaceChildren(el("table", { class: "pList" }, [el("thead", {}, head), el("tbody", {}, body)]));
+  $("pHold").replaceChildren(el("table", { class: "pList" }, [el("thead", {}, head), el("tbody", {}, body)]), unreadNote || "");
 }
 
 function drawFees() {
