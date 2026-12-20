@@ -43,10 +43,30 @@
   }
   const title = (s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
-  /// THE SENTENCE, READ. Returns { values, filled, never, unknownAsset } -
-  /// values holds only keys of FILLS; app.js checks each before it writes it.
+  /// A NUMBER AS WRITTEN, WHOLE: never the tail of a longer one ("102" is not
+  /// "02", "2.999" not "2.99"), with any sign before it and any second
+  /// separator kept, so that what is not a rate can be said to be one.
+  const NUM = "(?<![\\w.,])([+\\-\u2212]?\\d+(?:[.,]\\d+)*)(?![\\w.,]*\\d)";
+  /// A RATE THE FORM COULD TAKE AS WRITTEN: digits, at most two decimals, no sign.
+  const RATE = /^\d{1,3}(?:\.\d{1,2})?$/;
+  /// THE TAX, SAID AS THE TAX: "2% tax", "2.5% creator tax", "a 1.5% fee",
+  /// "tax of 3%", "tax: 2%", "fee 2%".
+  const TAX_AFTER = new RegExp(NUM + "\\s*%\\s*(?:creator\\s+)?(?:tax|fee)\\b", "gi");
+  /// Before the number, a "%" or nothing that reads as a unit: "fee 2 ETH" is
+  /// not a 2% fee.
+  const TAX_BEFORE = new RegExp("\\b(?:creator\\s+)?(?:tax|fee)\\s*(?:rate\\s*)?(?:of|is|at|=|:)?\\s*" + NUM + "(?:\\s*%|(?!\\s*[A-Za-z$\u20ac\u00a3]))", "gi");
+  const ANY_PCT = new RegExp(NUM + "\\s*%", "g");
+  /// A percentage said for something else: what it was said for, by the word
+  /// beside it (before it, or straight after it).
+  const OTHER = /(buy|dev|snipe|supply|slippage)\W*(?:\w+\W+){0,2}$/i;
+  const OTHER_AFTER = /^\s*(?:of\s+(?:the\s+)?(supply)|(slippage)|(dev)\b|(?:initial\s+|first\s+)?(buy))/i;
+  const FOR = { buy: "the dev buy", dev: "the dev buy", snipe: "the dev buy", supply: "a share of the supply", slippage: "slippage" };
+
+  /// THE SENTENCE, READ. Returns { values, filled, never, unknownAsset,
+  /// skipped } - values holds only keys of FILLS; app.js checks each before it
+  /// writes it. skipped: each percentage not taken as the tax, { said, why }.
   function parse(text, assets) {
-    const out = { values: {}, filled: [], never: [], unknownAsset: "" };
+    const out = { values: {}, filled: [], never: [], unknownAsset: "", skipped: [] };
     const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, 500);
     if (!t) return out;
     for (const [label, re] of NEVER) if (re.test(t)) out.never.push(label);
@@ -73,13 +93,38 @@
     }
     if (asset) { out.values.asset = asset.symbol; out.values.factory = asset.factory; }
 
-    // THE TAX: a percentage, the one beside "tax" or "fee" when there are several.
-    const pcts = [...t.matchAll(/(\d{1,2}(?:\.\d{1,2})?)\s*%(\s*(?:creator\s+)?(?:tax|fee))?/gi)];
-    // A BARE ONE ONLY WHEN IT IS NOT A DEV BUY'S, SLIPPAGE'S OR A SHARE OF SUPPLY.
-    const bare = pcts.filter((m) => !/(?:buy|dev|snipe|supply|slippage)\W*(?:\w+\W+){0,2}$/i.test(t.slice(Math.max(0, m.index - 24), m.index)) &&
-      !/^\s*(?:of\s+(?:the\s+)?supply|slippage|dev|buy)/i.test(t.slice(m.index + m[0].length)));
-    const taxed = pcts.find((m) => m[2]) || t.match(/\b(?:tax|fee)\s*(?:of|is|at|=|:)?\s*(\d{1,2}(?:\.\d{1,2})?)\s*%?/i) || bare[0];
-    if (taxed) out.values.tax = String(Number(taxed[1]));
+    // THE TAX, A PERMANENT TERM OF THE LAUNCH: only a percentage the sentence
+    // says is the tax, read whole. One said for something else, one the form
+    // could not take as written, or two different taxes fill nothing - the
+    // form keeps the tax it had - and each is named back (Codex, final review
+    // 01: "2% initial buy", "102% tax", "-2% tax" and "tax 2.999%" each became
+    // a 2% or 2.99% tax).
+    const said = [];
+    for (const re of [TAX_AFTER, TAX_BEFORE]) {
+      for (const m of t.matchAll(re)) {
+        const at = m.index + m[0].indexOf(m[1]);
+        if (!said.some((x) => x.at === at)) said.push({ at, num: m[1] });
+      }
+    }
+    said.sort((a, b) => a.at - b.at);
+    const asPct = (n) => n.replace(/\u2212/g, "-") + "%";
+    const rates = said.filter((x) => RATE.test(x.num));
+    const skip = [];
+    for (const x of said) if (!RATE.test(x.num)) skip.push({ at: x.at, said: asPct(x.num), why: "not a rate as written" });
+    const distinct = [...new Set(rates.map((x) => String(Number(x.num))))];
+    if (distinct.length === 1) out.values.tax = distinct[0];
+    else if (distinct.length > 1) for (const x of rates) skip.push({ at: x.at, said: asPct(x.num), why: "more than one tax said" });
+    // ANY OTHER PERCENTAGE IS NOT THE TAX, and is said back with what it was
+    // said for: a dev buy's, slippage's, a snipe's, a share of the supply - or
+    // nothing the sentence says.
+    for (const m of t.matchAll(ANY_PCT)) {
+      if (said.some((x) => x.at === m.index)) continue;
+      const b = OTHER.exec(t.slice(Math.max(0, m.index - 24), m.index));
+      const a = OTHER_AFTER.exec(t.slice(m.index + m[0].length));
+      const word = ((a && (a[1] || a[2] || a[3] || a[4])) || (b && b[1]) || "").toLowerCase();
+      skip.push({ at: m.index, said: asPct(m[1]), why: word ? "said for " + FOR[word] : "not said to be the tax" });
+    }
+    out.skipped = skip.sort((a, b) => a.at - b.at).map(({ said: x, why }) => ({ said: x, why }));
 
     // WHO EARNS IT: the holders, or the creator.
     if (/\bno\s+holder\s+(?:fee\s+)?sharing\b|\bwithout\s+holder\s+sharing\b|\b(?:i|me|creator)\s+(?:earn|keep|get)s?\b|\bto\s+me\b/i.test(t)) out.values.earn = "you";

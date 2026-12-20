@@ -10199,10 +10199,19 @@ function applyDescribe() {
   // description never fills.
   const lines = [];
   if (filled.length) lines.push("Filled from your words: " + listWords(filled.map((k) => DESCRIBE_LABEL[k])) + ". Check each field before you create the launch.");
-  if (left.length) lines.push("Left as it was, as written it breaks the field's rule: " + listWords(left.map((k) => DESCRIBE_LABEL[k])) + ". Set it on the form instead.");
+  // THE VALUE SAID, BESIDE THE FIELD IT WOULD NOT GO IN: "the tax (102%)".
+  const saidAs = (k) => DESCRIBE_LABEL[k] + (k === "tax" ? " (" + String(r.values.tax).slice(0, 12) + "%)" : "");
+  if (left.length) lines.push("Left as it was, as written it breaks the field's rule: " + listWords(left.map(saidAs)) + ". Set it on the form instead.");
+  // EVERY PERCENTAGE NOT TAKEN AS THE TAX (describe.js), and why: the tax is
+  // a term the launch keeps for good, so the form's own is left as it was.
+  const skipped = Array.isArray(r.skipped) ? r.skipped.slice(0, 6) : [];
+  if (skipped.length) {
+    lines.push("Not taken as the tax: " + listWords(skipped.map((x) => String(x.said).slice(0, 12) + " (" + x.why + ")")) + "." +
+      (filled.includes("tax") ? "" : " The tax on the form is unchanged."));
+  }
   if (r.unknownAsset) lines.push(r.unknownAsset.slice(0, 20) + " is not an asset this form offers.");
   if (r.never.length) lines.push("A description never fills the creator wallet or the dev buy" + (r.never.some((x) => /slippage|description/.test(x)) ? ", slippage, the description, links or image" : "") + ": set them on the form yourself.");
-  if (!filled.length && !left.length && !r.unknownAsset) lines.push("Nothing there reads as a name, symbol, asset, tax or who earns it. For example: NEURON, paired with VIRTUAL, 2% tax, holder sharing.");
+  if (!filled.length && !left.length && !r.unknownAsset && !skipped.length) lines.push("Nothing there reads as a name, symbol, asset, tax or who earns it. For example: NEURON, paired with VIRTUAL, 2% tax, holder sharing.");
   note.textContent = lines.join("\n");
   note.className = "fhint describeNote" + (filled.length ? " ok" : "");
 }
