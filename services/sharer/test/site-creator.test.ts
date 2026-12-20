@@ -3,7 +3,7 @@
 // four curve trades (one sale through the CURB router), a sweep, graduation,
 // a pool buy routed through another contract, the hook's fee lines either
 // side of the moment holder sharing began, and a transfer to the distributor.
-// (The pages around it are covered by web/e2e/creator.spec.js.)
+// (The pages around it are covered by web/e2e/personal.spec.js.)
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
