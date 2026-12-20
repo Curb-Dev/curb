@@ -89,16 +89,6 @@ async function load(who) {
 // ------------------------------------------------------------------ drawing
 const S = { data: null, run: 0 };
 
-/// HOW MANY OF THE LAUNCHES' BALANCES DID NOT ANSWER (Codex, final review 02):
-/// a balance unread is not a balance of 0. An unread one is never in the list
-/// or its total, and the page says how many there were - all of them unread
-/// is "could not be read", never "$0" and "No Curb tokens held".
-function unreadBalances() {
-  const d = S.data;
-  const rows = d.market.rows;
-  return { of: rows.length, unread: rows.filter((m) => { const b = d.bal.get(m.x.token); return b === null || b === undefined; }).length };
-}
-
 function heldRows() {
   const d = S.data;
   return d.market.rows.map((m) => {
@@ -107,6 +97,16 @@ function heldRows() {
     return { ...m, balance: b, amount: n, value: n !== null && isFinite(m.usd) ? n * m.usd : NaN };
   }).filter((m) => m.balance !== null && m.balance !== undefined && m.balance > 0n)
     .sort((a, b) => (isFinite(b.value) ? b.value : -1) - (isFinite(a.value) ? a.value : -1));
+}
+
+/// HOW MANY OF THE LAUNCHES' BALANCES DID NOT ANSWER (Codex, final review 02):
+/// a balance unread is not a balance of 0. An unread one is never in the list
+/// or its total, and the page says how many there were - all of them unread
+/// is "could not be read", never "$0" and "No Curb tokens held".
+function unreadBalances() {
+  const d = S.data;
+  const rows = d.market.rows;
+  return { of: rows.length, unread: rows.filter((m) => { const b = d.bal.get(m.x.token); return b === null || b === undefined; }).length };
 }
 
 function drawTiles(held, made) {

@@ -168,6 +168,8 @@ test('which vote and which link came last is read from each one\'s receipt, not 
   assert.equal(pollOf(u).partial, true, 'V1\'s order could not be read');
   assert.ok(u.unsure.includes('x'), 'the X link\'s order could not be read');
   assert.equal(u.profile.x, undefined, 'no link is shown as the one in force');
+  assert.equal(u.complete, false, 'an order not confirmed leaves the read not complete');
+  assert.equal(d.complete, true);
 });
 
 // 03: A POST NOT READ IS NOT A POST NOT THERE.
@@ -178,6 +180,8 @@ test('a vote, a poll or its receipt not read makes a partial count; read again, 
   const last = await read(w, { files, fail: { attest: new Set([w.v1b.uid]) } });
   assert.equal(pollOf(last).partial, true);
   assert.ok(last.unread >= 1);
+  assert.equal(last.complete, false, 'a read with a post not read is not complete');
+  assert.equal(last.scanned, true, 'though the chain was read to its head');
   // ANOTHER VOTER'S VOTE NOT READ.
   const other = await read(w, { files, fail: { attest: new Set([w.v2.uid]) } });
   assert.equal(pollOf(other).partial, true);
@@ -186,10 +190,12 @@ test('a vote, a poll or its receipt not read makes a partial count; read again, 
   assert.equal(noPoll.polls.length, 0);
   assert.ok(noPoll.unread >= 1, 'the poll is counted as not read');
   assert.equal(noPoll.refused, 0, 'its votes are not refused posts');
+  assert.equal(noPoll.complete, false, 'a poll not read leaves the read not complete');
   // READ AGAIN, WITH EVERYTHING ANSWERING.
   const again = await read(w, { files });
   assert.equal(pollOf(again).partial, false);
   assert.equal(again.unread, 0);
+  assert.equal(again.complete, true);
   assert.deepEqual(pollOf(again).tally, ['100', '300']);
 });
 

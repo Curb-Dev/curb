@@ -152,10 +152,10 @@
       from = Math.max(head.number - FRESH_BLOCKS, sinceN, 0);
       if (stale && from > 0) gapBefore = from;
     }
-    let complete = true, reached = head.number;
+    let scanned = true, reached = head.number;
     if (from <= head.number) {
       const got = await Sh.getLogs(r, { address: R.EAS, topics: [ID.attested, "0x" + pad(token), null, KIND_UIDS] }, from, head.number, GAP_BUDGET);
-      complete = got.complete;
+      scanned = got.complete;
       reached = got.reached;
       for (const l of got.logs) {
         const uid = lc(l.data);
@@ -302,7 +302,12 @@
       unreadKinds: { update: missing.filter((c) => c.kind === "update").length, profile: missing.filter((c) => c.kind === "profile").length,
         proposal: missing.filter((c) => c.kind === "proposal").length, vote: lostVotes.length },
       unsure,
-      complete, reached, from, gapBefore, stale, indexed: listOk,
+      // COMPLETE ONLY WHEN NOTHING WAS LEFT OUT: the chain read to its head
+      // (scanned), no post or receipt not read, no order not confirmed, no poll
+      // counted in part, no blocks before the read that should have been in an
+      // index. Anything less is said, and is not complete.
+      complete: scanned && !missing.length && !unsure.length && !list2.some((p) => p.partial) && !gapBefore,
+      scanned, reached, from, gapBefore, stale, indexed: listOk,
     };
   }
 
@@ -495,7 +500,7 @@
       const out = [];
       // THE SCAN GOES FORWARD from the index's last block (sharing.js getLogs), so
       // what a cut-short read leaves out is what came AFTER the block it reached.
-      if (!d.complete) out.push(el("p", { class: "cmFine", text: "Posts after block " + d.reached.toLocaleString("en-US") + " are not read on this page yet." }));
+      if (!d.scanned) out.push(el("p", { class: "cmFine", text: "Posts after block " + d.reached.toLocaleString("en-US") + " are not read on this page yet." }));
       else if (!d.indexed) out.push(el("p", { class: "cmFine", text: "Read from the chain since block " + d.from.toLocaleString("en-US") + "." }));
       // THE INDEX'S FILE FOR THIS LAUNCH WAS MISSING OR OLDER than its list.
       if (d.gapBefore) out.push(el("p", { class: "cmFine", "data-k": "gap", text: "Curb's index for this launch could not be read just now: posts before block " + d.gapBefore.toLocaleString("en-US") + " are not shown." }));
