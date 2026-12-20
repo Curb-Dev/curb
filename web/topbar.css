@@ -34,7 +34,7 @@ html { scroll-padding-top: calc(var(--cb-bar-h) + 16px); }
    is under it and does not move when you change page. */
 #siteBar .cbInner {
   display: flex; align-items: center; gap: 22px;
-  min-height: var(--cb-bar-h);
+  min-height: 72px;
   padding: 12px clamp(24px, 3vw, 40px);
   max-width: calc(45% + 540px); margin: 0 auto;
 }
@@ -101,7 +101,7 @@ html { scroll-padding-top: calc(var(--cb-bar-h) + 16px); }
   background: var(--panel, #0e131b);
   border: 1px solid rgba(42, 109, 255, 0.55);
 }
-#siteBar #barConnect:hover:not(:disabled) { background: var(--panel2, #131a24); border-color: #2a6dff; }
+#siteBar #barConnect:hover:not(:disabled) { background: var(--panel2, #131a24); border-color: var(--edge); }
 /* CONNECTED READS DIFFERENTLY FROM NOT CONNECTED at a glance: a green dot and
    the address, in the neutral border, instead of the blue invitation. */
 #siteBar #barConnect.on { border-color: var(--line, #1d2633);
@@ -234,16 +234,12 @@ html { scroll-padding-top: calc(var(--cb-bar-h) + 16px); }
 @media (min-width: 1181px) and (max-width: 1439px) {
   #siteBar.cbSeven .cbIcon { display: none; }
 }
-/* IN A NARROWER WINDOW OR ON A PHONE THE PAGES MOVE TO A SECOND ROW that
-   scrolls sideways, rather than the bar running past the edge and taking the
-   page with it. The first row then has room for the socials again, down to a
-   phone's width, where they are what goes. */
+/* Wrap complete links when the site menu needs a second line. */
 @media (max-width: 1180px) {
   :root { --cb-bar-h: 104px; }
   #siteBar .cbInner { flex-wrap: wrap; gap: 8px 10px; padding: 10px 16px 6px; min-height: 0; }
   #siteBar .cbBrand { margin-right: auto; }
-  #siteBar .cbNav { order: 3; width: 100%; margin: 0 -6px; overflow-x: auto; scrollbar-width: none; gap: 4px; }
-  #siteBar .cbNav::-webkit-scrollbar { display: none; }
+  #siteBar .cbNav { order: 3; width: 100%; margin: 0 -6px; flex-wrap: wrap; gap: 2px 4px; }
   #siteBar .cbNav a { font-size: 14px; padding: 7px 10px; }
   #siteBar .cbIcon { width: 38px; height: 38px; }
   #siteBar .cbCta, #siteBar #barConnect { height: 38px; padding: 0 12px; font-size: 13.5px; }
@@ -255,6 +251,8 @@ html { scroll-padding-top: calc(var(--cb-bar-h) + 16px); }
 }
 @media (max-width: 600px) {
   #siteBar .cbIcon { display: none; }
+  #siteBar .cbNav { justify-content: center; row-gap: 0; margin: 0; }
+  #siteBar .cbNav a { font-size: 13px; padding: 8px 7px; }
 }
 @media (max-width: 400px) {
   #siteBar .cbBrand span { display: none; }
@@ -433,7 +431,7 @@ html { scroll-padding-top: calc(var(--cb-bar-h) + 16px); }
 /* ---- the incident notice (web/config.js banner): one line under the bar on
    every page, amber like the mark, as wide as the bar's content. */
 #siteBar .cbBanner {
-  max-width: calc(45% + 540px); margin: 0 auto;
+  max-width: var(--shell); margin: 0 auto;
   padding: 9px clamp(24px, 3vw, 40px);
   border-top: 1px solid rgba(245, 165, 36, 0.35);
   color: #ffd38a; background: rgba(245, 165, 36, 0.10);

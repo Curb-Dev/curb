@@ -2579,13 +2579,14 @@ test("the hero: launch and markets links, the registry's featured card, its mark
     await expect(f.locator("#heroChg")).not.toHaveText("+0.0%");
     await f.close();
 
-    // ON A PHONE: the card under the words, no line, with the pair explanation.
+    // On a phone the compact terms stay visible above the featured card.
     const m = await open({ width: 375, height: 812 });
     await featuring(m, token);
     await m.goto(heroUrl(APP.lens, { featured: token }));
     await expect(m.locator("#heroCard")).toBeVisible({ timeout: 30_000 });
     await expect(m.locator("#heroLine")).toBeHidden();
-    await expect(m.locator(".heroCopy p")).toBeVisible();
+    await expect(m.locator("#heroLede")).toBeHidden();
+    await expect(m.locator("#heroTerms")).toBeVisible();
     const copy = await m.locator(".heroCopy").boundingBox();
     const box = await m.locator("#heroCard").boundingBox();
     expect(box.y, "the card is not under the words on a phone").toBeGreaterThanOrEqual(copy.y + copy.height - 1);

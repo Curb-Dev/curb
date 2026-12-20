@@ -52,9 +52,9 @@
   button[disabled] { opacity: .5; cursor: not-allowed; }
   .state { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 650; margin: 2px 0 10px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); flex: none; }
-  .dot.selling { background: var(--accent); }
+  .dot.selling { background: var(--selling); }
   .dot.waiting { background: var(--warn); }
-  .dot.graduated { background: #7aa2f7; }
+  .dot.graduated { background: var(--good); }
   .dot.notfound { background: var(--bad); }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 14px 0 0; font-size: 13px; }
   dt { color: var(--dim); }
@@ -68,7 +68,7 @@
   #msg { font-size: 13px; margin: 0 0 16px; padding: 11px 13px; border-radius: 10px;
          border: 1px solid var(--line); background: var(--panel); line-height: 1.55; }
   #msg.err { border-color: var(--bad); color: var(--bad); }
-  #msg.ok { border-color: var(--accent); }
+  #msg.ok { border-color: var(--good); background: rgba(74,215,160,.08); color: var(--good); }
   #msg.wait { border-color: var(--warn); }
   /* The one control a message can carry: ending a record nothing on chain can
      settle. Small and plain, so it reads as a choice, not as the next step. */

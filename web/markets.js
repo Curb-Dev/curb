@@ -803,11 +803,11 @@ function drawChart() {
     const yv = y0 + ((y1 - y0) * (i + 0.5)) / 3;
     const line = document.createElementNS(NS, "line");
     line.setAttribute("x1", padL); line.setAttribute("x2", W - padR); line.setAttribute("y1", Y(yv)); line.setAttribute("y2", Y(yv));
-    line.setAttribute("stroke", "#1d2633"); line.setAttribute("stroke-dasharray", "3 4");
+    line.setAttribute("stroke", "var(--line)"); line.setAttribute("stroke-dasharray", "3 4");
     svg.append(line);
     const lab = document.createElementNS(NS, "text");
     lab.setAttribute("x", W - padR + 8); lab.setAttribute("y", Y(yv) + 4);
-    lab.setAttribute("fill", "#94a0b0"); lab.setAttribute("font-size", "11");
+    lab.setAttribute("fill", "var(--dim)"); lab.setAttribute("font-size", "11");
     lab.textContent = priceText(yv);
     svg.append(lab);
   }
@@ -815,7 +815,7 @@ function drawChart() {
     const tv = t0 + ((t1 - t0) * i) / 3;
     const lab = document.createElementNS(NS, "text");
     lab.setAttribute("x", X(tv)); lab.setAttribute("y", H - 8);
-    lab.setAttribute("fill", "#5f6b7c"); lab.setAttribute("font-size", "11");
+    lab.setAttribute("fill", "var(--dimmer)"); lab.setAttribute("font-size", "11");
     lab.setAttribute("text-anchor", i === 0 ? "start" : i === 3 ? "end" : "middle");
     lab.textContent = dayText(tv);
     svg.append(lab);
@@ -832,7 +832,7 @@ function drawChart() {
   svg.append(line);
   const cross = document.createElementNS(NS, "line");
   cross.setAttribute("y1", padT); cross.setAttribute("y2", H - padB);
-  cross.setAttribute("stroke", "#5f6b7c"); cross.setAttribute("stroke-dasharray", "2 3");
+  cross.setAttribute("stroke", "var(--dimmer)"); cross.setAttribute("stroke-dasharray", "2 3");
   cross.setAttribute("visibility", "hidden");
   const dot = document.createElementNS(NS, "circle");
   dot.setAttribute("r", "4"); dot.setAttribute("fill", colour); dot.setAttribute("visibility", "hidden");

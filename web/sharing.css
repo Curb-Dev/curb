@@ -17,7 +17,7 @@
 .earnPick .earnOpt:hover { background: var(--panel2); border-color: var(--dimmer); }
 .earnTitle { font-size: 14px; font-weight: 650; }
 .earnSub { font-size: 12px; font-weight: 400; color: var(--dim); }
-.earnPick:not(:has(#nShare:checked)) #earnYou { border-color: var(--paint); background: rgba(0,82,255,.12); }
+.earnPick:not(:has(#nShare:checked)) #earnYou { border-color: var(--paint); background: var(--tint); }
 .earnPick:has(#nShare:checked) #earnHolders { border-color: rgba(255,196,0,.7); background: rgba(255,196,0,.08); }
 .earnPick .earnOpt:has(input:focus-visible) { outline: 2px solid var(--paint-hi); outline-offset: 2px; }
 /* HIGH-CONTRAST MODE draws every border and background in the system's own
@@ -52,7 +52,7 @@ a.shAddr { color: var(--paint-hi); }
 .shEpoch { margin: 12px 0 0; display: grid; gap: 6px; }
 .shState { font-size: 12.5px; line-height: 1.55; color: var(--ink); padding: 8px 12px; border-radius: 10px;
   background: var(--panel2); border: 1px solid var(--line); overflow-wrap: anywhere; }
-.shState.pending { border-color: rgba(0,82,255,.5); }
+.shState.pending { border-color: var(--edge); }
 .shState.active { border-color: rgba(61,220,151,.4); }
 .shState.vetoed { border-color: rgba(255,107,107,.5); }
 .shCountdown { font-variant-numeric: tabular-nums; }

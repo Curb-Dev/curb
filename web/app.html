@@ -93,7 +93,7 @@
   @media (max-width: 620px) { .g2, .g3 { grid-template-columns: 1fr; } }
   button { font: inherit; font-size: 13px; font-weight: 600; padding: 10px 16px; border-radius: 8px;
     border: 1px solid var(--paint); background: var(--paint); color: #ffffff; cursor: pointer; }
-  button:hover { background: #0043d1; border-color: #0043d1; }
+  button:hover { background: var(--paint-hi); border-color: var(--paint-hi); }
   button.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
   /* A DARK PAGE'S HOVER: a light tint over the panel. It was #f5f6f8 - a light
      theme's grey under this theme's near-white text, which vanished on hover. */
@@ -523,7 +523,7 @@
     white-space: nowrap; }
   .tvStatus { flex: none; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; padding: 4px 9px;
     border-radius: 7px; border: 1px solid var(--line); color: var(--dim); }
-  .tvStatus.selling { border-color: rgba(0,82,255,.55); color: var(--paint-hi); background: rgba(0,82,255,.10); }
+  .tvStatus.selling { border-color: rgba(189,164,255,.5); color: var(--selling); background: rgba(189,164,255,.09); }
   .tvStatus.waiting { border-color: rgba(255,196,0,.5); color: #ffc400; background: rgba(255,196,0,.08); }
   .tvStatus.graduated { border-color: rgba(61,220,151,.45); color: var(--good); background: rgba(61,220,151,.08); }
   /* PAID TO HOLDERS, in the warm colour of the Launches page's "Holders earn". */
@@ -891,7 +891,7 @@
     <div class="launchHead">
       <div class="studioKicker">Launch Studio</div>
       <h1 class="launchTitle">Launch a token</h1>
-      <p class="launchLede">Choose your pair and review the tax and fee recipient before signing.</p>
+      <p class="launchLede">Set up your token, choose its pair and review the tax and fee recipient before signing.</p>
     </div>
 
     <div class="launchGrid">

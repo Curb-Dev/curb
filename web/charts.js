@@ -23,7 +23,7 @@ function niceMax(max) {
 
 /// ONE SERIES [{ day, value }] as bars (kind "bars") or a line (kind "line"),
 /// with the top value and the first and last day labelled.
-function daily(box, points, { kind = "bars", colour = "#2a6dff", label = "" } = {}) {
+function daily(box, points, { kind = "bars", colour = "var(--paint)", label = "" } = {}) {
   box.replaceChildren();
   box.dataset.values = points.map((p) => p.value).join(",");
   box.dataset.days = points.map((p) => p.day).join(",");
@@ -37,7 +37,7 @@ function daily(box, points, { kind = "bars", colour = "#2a6dff", label = "" } = 
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img",
     "aria-label": label + ": " + points.map((p) => dayLabel(p.day) + " " + p.value).join(", ") });
   for (const v of [0, top / 2, top]) {
-    svg.append(svgEl("line", { x1: padL, x2: W - padR, y1: Y(v), y2: Y(v), stroke: "#1d2633", "stroke-dasharray": v ? "3 4" : "" }));
+    svg.append(svgEl("line", { x1: padL, x2: W - padR, y1: Y(v), y2: Y(v), stroke: "var(--line)", "stroke-dasharray": v ? "3 4" : "" }));
     const t = svgEl("text", { x: padL - 6, y: Y(v) + 4, "text-anchor": "end" });
     t.textContent = Number.isInteger(v) ? String(v) : v.toFixed(1);
     svg.append(t);
@@ -96,7 +96,7 @@ function heat(box, hours) {
       td.dataset.h = String(h);
       td.dataset.n = String(c);
       td.title = WEEKDAYS[wd] + " " + String(h).padStart(2, "0") + ":00-" + String(h).padStart(2, "0") + ":59 UTC: " + c + (c === 1 ? " trade" : " trades");
-      if (c > 0) td.style.background = "rgba(42,109,255," + (0.18 + 0.82 * (c / max)).toFixed(3) + ")";
+      if (c > 0) td.style.background = "rgba(255,174,41," + (0.18 + 0.82 * (c / max)).toFixed(3) + ")";
       tr.append(td);
     });
     body.append(tr);
@@ -108,7 +108,7 @@ function heat(box, hours) {
   legend.append("Fewer");
   for (const a of [0.18, 0.45, 0.72, 1]) {
     const i = document.createElement("i");
-    i.style.background = "rgba(42,109,255," + a + ")";
+    i.style.background = "rgba(255,174,41," + a + ")";
     legend.append(i);
   }
   legend.append("More");

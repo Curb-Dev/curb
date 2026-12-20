@@ -43,8 +43,7 @@
 <body class="page-sdk">
 <main id="sdkPage" data-ready="">
   <header><img src="/curb-mark.svg" alt="" /><h1>CURB SDK example</h1></header>
-  <p>This page loads <a href="/curb-sdk.js">curb-sdk.js</a> and nothing else of the site's, and lists the newest launches
-    with it. The SDK reads only - it cannot ask a wallet for anything. How to add it, and its hash:
+  <p>This page uses <a href="/curb-sdk.js">curb-sdk.js</a> to list the newest launches. The SDK reads only - it cannot ask a wallet for anything. How to add it, and its hash:
     <a href="/docs#sdk">Docs, SDK and embeds</a>.</p>
   <pre id="sdkCode">const curb = CurbSDK.connect({ rpc: CURB_SITE.rpc });
 const { total } = await curb.launches({ count: 1 });

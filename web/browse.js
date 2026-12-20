@@ -1845,6 +1845,7 @@ async function loadPage(gen) {
   if (state.total === 0) {
     say("This registry holds no launches yet.");
     showSkeleton(false);
+    $("listHead").hidden = true;
     $("grid").replaceChildren();
     $("more").disabled = true;
     return;
@@ -2411,7 +2412,8 @@ function paintStars(watched) {
     const on = watched.has(b.dataset.token);
     b.textContent = on ? "★" : "☆";
     b.setAttribute("aria-pressed", String(on));
-    b.setAttribute("aria-label", (on ? "Stop watching " : "Watch ") + (b.dataset.sym || b.dataset.token));
+    b.setAttribute("aria-label", (on ? "Stop watching " : "Watch ") + (b.dataset.sym ? "$" + b.dataset.sym : b.dataset.token));
+    b.title = (on ? "Watching" : "Watch") + " - kept in this browser only";
   }
 }
 function render() {
@@ -2441,6 +2443,7 @@ function render() {
       : "Star a token to keep it on your watchlist in this browser.";
     els.push(none);
   }
+  $("listHead").hidden = rows.length === 0;
   grid.replaceChildren(...els);
   paintStars(watched);
 
@@ -2525,6 +2528,7 @@ function drawWaiting(waiting) {
 function showSkeleton(on) {
   const grid = $("grid");
   if (!on) { for (const s of grid.querySelectorAll(".skel")) s.remove(); return; }
+  $("listHead").hidden = true;
   if (grid.querySelector(".skel")) return;
   for (let i = 0; i < 10; i++) {
     const s = document.createElement("div");
@@ -2550,10 +2554,27 @@ function setOn(selector, on) {
 }
 
 function boot() {
+  if (!heroWanted()) {
+    $("hero").hidden = true;
+    const title = document.createElement("h1");
+    title.id = "exTitle";
+    title.textContent = $("exTitle").textContent;
+    $("exTitle").replaceWith(title);
+  }
+  // Keep keyboard and visual order together. A populated set of highlights
+  // would otherwise push the launch list several screens down on a phone.
+  const compact = matchMedia("(max-width: 800px)");
+  function placeHighlights() {
+    const anchor = compact.matches ? $("moreWrap") : $("hero");
+    anchor.after($("highlights"));
+  }
+  placeHighlights();
+  compact.addEventListener("change", placeHighlights);
   $("exploreSearch").onclick = () => $("barSearch")?.click();
   $("pairToggle").onclick = (e) => {
     const expanded = $("assetStrip").classList.toggle("expanded");
     e.currentTarget.setAttribute("aria-expanded", String(expanded));
+    e.currentTarget.setAttribute("aria-label", expanded ? "Show fewer paired assets" : "Show all paired assets");
     e.currentTarget.textContent = expanded ? "Less ↑" : "All " + strip.assets.length + " ↓";
     if (!expanded) $("assetChips").querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "center" });
   };
@@ -2658,8 +2679,6 @@ function boot() {
       if (heroWanted()) {
         loadHero().catch(() => {});
         setInterval(() => { if (!document.hidden && hero.v) scanHero(hero.reg); }, HERO_RESCAN_MS);
-      } else if ($("hero")) {
-        $("hero").hidden = true;
       }
       return runLoad();
     })

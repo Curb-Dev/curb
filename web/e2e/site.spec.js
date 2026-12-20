@@ -118,12 +118,8 @@ test("every page carries the same bar, and no page throws", async ({ page }) => 
         const inner = document.querySelector("#siteBar .cbInner");
         const r = inner.getBoundingClientRect();
         const edge = r.right - parseFloat(getComputedStyle(inner).paddingRight);
-        // THE PAGES' ROW ON A PHONE SCROLLS SIDEWAYS ON ITS OWN, by design: what it holds is not past the bar.
-        const row = document.querySelector("#siteBar .cbNav");
-        const scrolls = getComputedStyle(row).overflowX === "auto";
         let right = 0;
         for (const e of inner.querySelectorAll("*")) {
-          if (scrolls && row.contains(e) && e !== row) continue;
           const b = e.getBoundingClientRect();
           if (b.width && b.right > right) right = b.right;
         }

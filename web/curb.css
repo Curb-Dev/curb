@@ -8,6 +8,7 @@
   --tint: rgba(255,174,41,.09); --edge: rgba(255,174,41,.42);
   --display: Arial, Helvetica, sans-serif;
   --accent: var(--paint);
+  --selling: #c5acff;
   --shell: 1360px;
   accent-color: var(--paint);
 }
@@ -16,10 +17,9 @@
 :where(.page-app,.page-migrate,.page-browse) button,
 .btn:not(.ghost), a.btn:not(.ghost), .waitRow .act, .cmVote, .go a.main,
 .tvAct:not(:disabled), #cbToast #msg .toastCta { color: var(--bg); }
-:where(.page-app,.page-migrate) button:hover { background: var(--paint-hi); border-color: var(--paint-hi); }
 .btn:not(.ghost), a.btn:not(.ghost) { border-radius: 10px; }
 #cbToast #msg.wait { background: #241c10; border-color: var(--edge); }
-#cbSearch .cbTag.waiting, .tag.waiting, .tvStatus.selling, .waitBar, #msg.wait {
+#cbSearch .cbTag.waiting, .tag.waiting, .waitBar, #msg.wait {
   background: var(--tint); border-color: var(--edge); color: var(--paint-hi);
 }
 
@@ -63,7 +63,7 @@
 .studioKicker { color: var(--paint); margin-bottom: 12px; }
 .page-app .launchTitle, .pPage h1, .page-sharing h1, .page-markets h1, .page-communities h1,
 .page-migrate h1, .page-terms h1, .page-404 h1, .page-launch h1, .page-sdk h1, .page-curb #curbTitle {
-  font: 700 clamp(30px,3.3vw,48px)/1.05 var(--display); letter-spacing: -.055em;
+  font: 700 clamp(30px,3.3vw,48px)/1.05 var(--display); letter-spacing: -.038em;
 }
 .page-migrate h1, .page-terms h1 { text-wrap: balance; }
 .page-curb #curbTitle { font-size: clamp(42px,6vw,78px); }
@@ -88,7 +88,10 @@
 .page-app .tvChartCard, .page-app .tvSwap { border-radius: 16px; }
 .page-app .tvSwap { background: linear-gradient(150deg, #ffae290a, transparent 170px), var(--panel); }
 .page-app .tvBox { background: var(--bg); }
-.page-app .tvPcts button:hover { border-color: var(--edge); }
+.page-app :is(.tvPcts,.tvRanges,.tvTabs,.tvLinks) button:hover:not(:disabled) {
+  background: var(--panel2); color: var(--ink); border-color: var(--edge);
+}
+.page-app :is(.tvRanges,.tvTabs) button.on:hover:not(:disabled) { color: var(--paint-hi); }
 .page-app :is(.tvFlip,.qtab,.qcard,.tvCopy):hover { background: var(--panel2); color: var(--ink); }
 .page-app .launchAside a:not(.btn) { color: var(--paint-hi); }
 .page-app :is(input,textarea)::placeholder { color: var(--dimmer); opacity: 1; }
@@ -114,14 +117,15 @@
 }
 .page-markets .mkCard { padding: 18px; gap: 15px; background: linear-gradient(180deg,#ffffff03,transparent 72%),var(--panel); }
 .page-markets .mkCard:hover { border-color: var(--edge); }
-.page-markets .mkWarn { background: var(--tint); border-color: var(--edge); }
+.page-markets .mkWarn { border-left: 3px solid #ffc400; }
 .page-markets .mkSpark .flat { stroke: var(--dim); }
 .page-markets .mkChart svg text { fill: var(--dim); }
 .mkCard .mkFigs { font-variant-numeric: tabular-nums; }
 .mkCard .mkFoot { border-top: 1px solid var(--line); padding-top: 12px; }
 .mkCard .mkPrice b, .mkCard .mkWho b { font-size: 16px; letter-spacing: -.03em; }
 .page-curb .head { background: linear-gradient(125deg,#ffae2914,transparent 60%),var(--panel); }
-.page-curb .split .ops { background: #ffdb99; }
+.page-curb .split .ops { background: var(--selling); }
+.page-curb .box.opsBox b { color: var(--selling); }
 :where(.page-portfolio,.page-creator,.page-communities,.page-sharing) main > .lede {
   padding-bottom: 20px; border-bottom: 1px solid var(--line); margin-bottom: 20px;
 }
@@ -142,7 +146,12 @@
 @media (min-width: 800px) { .page-migrate .steps { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 .page-docs article, .page-terms main { line-height: 1.65; }
 .page-docs article h1 { font: 700 clamp(28px,3vw,42px)/1.12 var(--display); }
-.page-terms main { max-width: 760px; }
+.page-terms main { max-width: 648px; }
+.page-terms main :is(p.note,p.lede) { font-size: 16px; line-height: 1.65; }
+@media (max-width: 600px) {
+  .page-terms main { padding-inline: 16px; }
+  .page-terms .panel { padding: 16px; }
+}
 .page-terms main h1 { margin: 24px 0; }
 .page-launch main, .page-404 main { max-width: 760px; }
 .page-404 .go a, .page-launch button { min-height: 42px; }
@@ -163,11 +172,14 @@
   min-height: clamp(360px,30vw,430px); padding: 44px 0;
 }
 .page-browse .heroCopy h1 {
-  font: 700 clamp(44px,5vw,74px)/1 var(--display); letter-spacing: -.068em;
+  font: 700 clamp(44px,5vw,74px)/1 var(--display); letter-spacing: -.052em;
   margin: 0 0 21px -.035em; max-width: none;
 }
 .heroCopy h1 em { display: block; color: var(--paint); font-style: normal; }
-.page-browse .heroCopy p { display: block; max-width: 53ch; color: #c1c3cb; font-size: 16px; line-height: 1.6; margin-bottom: 25px; }
+.page-browse .heroCopy p { display: block; max-width: 53ch; color: #c1c3cb; font-size: 16px; line-height: 1.6; margin-bottom: 12px; }
+#heroTerms { font-size: 14px; margin-bottom: 22px; color: var(--ink); }
+#heroTerms span { display: inline-block; }
+.heroChg::after { content: " 24h"; color: var(--dim); font-weight: 500; font-size: 11px; }
 .heroActions, .exploreActions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .heroActions #heroLaunch, .marketLink, .exploreActions button {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 0 20px;
@@ -227,11 +239,11 @@
 #pairToggle:hover, .assetNote a:hover { color: var(--paint); }
 .assetNote { grid-column: 1/-1; }
 .exHead { align-items: center; gap: 12px; margin-bottom: 0; }
-.exH1Row #exTitle { margin: 0; font: 700 32px/1 var(--display); letter-spacing: -.055em; }
+.exH1Row #exTitle { margin: 0; font: 700 32px/1 var(--display); letter-spacing: -.038em; }
 .exploreActions button { height: 42px; padding: 0 13px; font-size: 13px; }
 #exploreSearch { width: 220px; justify-content: flex-start; background: transparent; color: var(--dim); font-weight: 450; }
 .exHead .exTools { width: 100%; gap: 8px 20px; border-bottom: 1px solid var(--line); }
-.exTools .seg { padding: 0; border: 0; background: transparent; border-radius: 0; gap: 15px; }
+.exTools .seg { flex-wrap: wrap; overflow: visible; padding: 0; border: 0; background: transparent; border-radius: 0; gap: 15px; }
 .exTools .seg + .seg { border-left: 1px solid var(--line); padding-left: 18px; }
 .exTools .seg:last-child { margin-left: auto; }
 .exTools .seg .chip { padding: 12px 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
@@ -244,19 +256,19 @@
    per launch. The same markup stacks on narrow screens. */
 .page-browse main { --cols: 32px 42px minmax(0,1.6fr) 1fr 1fr 1.3fr minmax(135px,1fr); }
 .listHead { display: none; }
-.listHead:has(+ #grid .launch), #grid .launch {
+.listHead:not([hidden]), #grid .launch {
   display: grid; grid-template-columns: var(--cols); align-items: center;
   column-gap: 14px; border: 0; border-bottom: 1px solid #222326; border-radius: 0;
 }
 .listHead { color: var(--dim); font-size: 12px; padding: 16px 0; }
 .listHead span:first-child { grid-column: 2 / 4; }
 .listHead span:last-child { text-align: right; }
-#grid:has(.launch), #grid:has(.skel) { display: block; }
+#grid { display: block; }
 #grid .launch {
   grid-template-areas:
     "star pic name pair cap progress foot"
     "star pic sym  pair cap raised   foot"
-    ".    .   earn paid paid wait   wait";
+    ".    .   earn paid paid wait   .";
   padding: 15px 0; background: transparent; font-variant-numeric: tabular-nums;
 }
 #grid .launch:hover { background: #ffffff05; }
@@ -283,7 +295,7 @@
 .launch .pct { font-size: 12px; color: var(--ink); }
 .launch .raised { grid-area: raised; margin: 2px 0 0; font-size: 12px; }
 .launch .gradRow { grid-area: progress / progress / raised / raised; }
-.launch .waitRow { grid-area: wait; justify-self: end; }
+.launch .waitRow { grid-area: wait; justify-self: start; flex-wrap: wrap; }
 .launch .holdersEarn { grid-area: earn; justify-self: start; margin-top: 6px; }
 .launch .paid { grid-area: paid; margin-top: 6px; }
 .launch .foot { grid-area: foot; margin: 0; padding: 0; flex-direction: column; gap: 3px; align-items: end; }
@@ -293,7 +305,7 @@
 #grid .skel .info { padding: 0; display: grid; grid-template-columns: repeat(3,1fr); }
 @media (max-width:970px) {
   .page-browse main { --cols: 32px 40px minmax(0,1fr) 92px 96px 140px 115px; }
-  .listHead:has(+ #grid .launch), #grid .launch { column-gap: 8px; }
+  .listHead:not([hidden]), #grid .launch { column-gap: 8px; }
   .launch .symRow { flex-wrap: wrap; }
   .exHead .exTools { gap: 6px 14px; }
   .exTools .seg { gap: 9px; }
@@ -302,28 +314,42 @@
 }
 @media (max-width:800px) {
   .page-browse main { padding-inline: 16px; }
-  .page-browse .hero:not([hidden]) { grid-template-columns: minmax(0,1fr); margin-bottom: 23px; }
-  .page-browse .heroCopy { min-height: 0; text-align: center; padding: 30px 0 0; align-items: center; }
-  .page-browse .heroCopy h1 { font-size: clamp(38px,11vw,60px); margin-bottom: 14px; }
-  .page-browse .heroCopy p { font-size: 14px; max-width: 45ch; margin-bottom: 18px; }
+  .page-browse .hero:not([hidden]) { grid-template-columns: minmax(0,1fr); margin-bottom: 10px; row-gap: 8px; }
+  .page-browse .heroCopy { min-height: 0; text-align: center; padding: 16px 0 0; align-items: center; }
+  .page-browse .heroCopy h1 { font-size: clamp(32px,9vw,48px); margin-bottom: 8px; }
+  .page-browse #heroLede, .heroArt { display: none; }
+  #heroTerms { font-size: 13px; line-height: 1.4; margin-bottom: 12px; }
   .heroActions { gap: 8px; justify-content: center; }
-  .heroArt, .page-browse .heroCard:not([hidden]) { grid-area: 2 / 1; }
-  .heroArt { width: 100%; margin: 0; height: clamp(188px,56vw,285px); }
-  .page-browse .heroCard:not([hidden]) { justify-self: center; margin: 0 0 12px; }
-  .heroArt:has(~ .heroCard:not([hidden])) { margin-bottom: 47px; }
+  .page-browse .heroCard:not([hidden]) { grid-area: 2 / 1; justify-self: center; margin: 0; padding-block: 8px; }
   .page-browse .heroLine { display: none; }
-  .page-browse .assetStrip:not([hidden]) { grid-template-columns: minmax(0,1fr) auto; padding: 10px 0; gap: 2px 10px; }
+  .page-browse .assetStrip:not([hidden]) { grid-template-columns: minmax(0,1fr) auto; padding: 6px 0; gap: 0 8px; }
+  .page-browse .assetHead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .page-browse .assetStrip:not(.expanded) .assetChips { grid-area: 1 / 1; }
+  .page-browse .assetStrip.expanded .assetHead { position: static; width: auto; height: auto; clip-path: none; }
   .page-browse .assetChips { grid-column: 1/-1; grid-row: 2; gap: 8px; }
-  #pairToggle { grid-area: 1/2; padding: 6px 2px; }
+  #pairToggle { grid-area: 1/2; padding: 10px 2px; }
+  .exHead { gap: 8px; }
   .exHead .exTitle { flex: 1 1 0; }
+  .exHead .exH1Row { gap: 3px; }
+  .exHead .countPill { background: none; border: 0; padding: 0; font-size: 12px; }
   #exploreSearch { width: 40px; justify-content: center; padding: 0; }
   #exploreSearch span { display: none; }
   .exploreActions { gap: 6px; }
   .exploreActions button { padding: 0 8px; gap: 4px; height: 40px; }
-  .exHead .exTools { flex-wrap: nowrap; overflow: auto; scrollbar-width: thin; }
-  .exTools .seg { flex-shrink: 0; max-width: none; }
-  .exTools .seg + .seg { padding-left: 14px; border-left: 1px solid var(--line); }
-  .listHead:has(+ #grid .launch) { display: none; }
+  .exHead .exTools { display: grid; gap: 3px; padding-bottom: 7px; }
+  .exTools .seg, .exTools .seg + .seg {
+    gap: 2px; margin: 0; padding: 2px; border: 0; border-radius: 9px; background: var(--panel);
+  }
+  .exTools .seg .chip {
+    flex: 1 1 0; border: 0; border-radius: 7px; padding: 5px 2px; min-height: 34px;
+    white-space: normal; font-size: 12px; line-height: 1.2;
+  }
+  .exTools .seg .chip.on { color: var(--paint-hi); background: var(--tint); }
+  .page-browse .waitBar { gap: 6px; margin-bottom: 6px; padding: 8px; }
+  .waitBar .waitLead { flex: 1 1 145px; font-size: 12px; }
+  .waitBar .waitActs { width: auto; max-width: 100%; }
+  .waitBar .waitActs a.btn { width: auto; padding: 8px; font-size: 12px; }
+  .listHead:not([hidden]) { display: none; }
   #grid .launch {
     grid-template-columns: 31px 36px minmax(0,1fr) minmax(94px,32%);
     grid-template-areas:
@@ -349,9 +375,17 @@
   .launch .waitRow { justify-self: stretch; flex-wrap: nowrap; margin-top: 10px; }
   .launch .waitRow .act { width: auto; margin-left: auto; padding: 8px; }
 }
+@media (max-width: 800px) and (max-height: 745px) {
+  .page-browse .heroCopy { padding-top: 8px; }
+  .page-browse .hero:not([hidden]) { row-gap: 5px; margin-bottom: 6px; }
+  #heroTerms { margin-bottom: 0; }
+  .page-browse .heroCopy h1 { margin-bottom: 4px; font-size: clamp(20px,6.4vw,29px); }
+  .heroCopy h1 em { display: inline; }
+  .page-browse .heroActions { display: none; } /* Both links are also in the top bar. */
+}
 @media (max-width:420px) {
-  .heroActions #heroLaunch, .marketLink { padding: 0 10px; font-size: 12px; height: 44px; gap: 3px; }
-  .exH1Row #exTitle { font-size: 26px; }
+  .heroActions #heroLaunch, .marketLink { padding: 0 8px; font-size: 13px; height: 42px; gap: 3px; }
+  .exH1Row #exTitle { font-size: 24px; }
   .exHead .exH1Row { gap: 5px; }
-  .page-browse .heroCard:not([hidden]) { padding: 10px; gap: 3px 6px; }
+  .page-browse .heroCard:not([hidden]) { padding: 8px; gap: 3px 6px; }
 }

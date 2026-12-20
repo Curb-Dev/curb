@@ -149,11 +149,11 @@ async function banner({ ticker, name, paired, stock = false, taxBps, holders = f
   const say = (t) => { lines.push(t); return t; };
 
   // THE GROUND: the site's near-black, a glow of Base blue behind the right side.
-  ctx.fillStyle = "#080b11";
+  ctx.fillStyle = "#0a0b0d";
   ctx.fillRect(0, 0, W, H);
   const glow = ctx.createRadialGradient(W * 0.86, H * 0.28, 20, W * 0.86, H * 0.28, W * 0.62);
-  glow.addColorStop(0, "rgba(42,109,255,0.42)");
-  glow.addColorStop(0.45, "rgba(0,82,255,0.12)");
+  glow.addColorStop(0, "rgba(255,174,41,0.42)");
+  glow.addColorStop(0.45, "rgba(255,174,41,0.12)");
   glow.addColorStop(1, "rgba(8,11,17,0)");
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
@@ -162,7 +162,7 @@ async function banner({ ticker, name, paired, stock = false, taxBps, holders = f
   for (let x = 0; x <= W; x += 60) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }
   for (let y = 0; y <= H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }
   // A RISING LINE, the launch's curve, faint behind the words.
-  ctx.strokeStyle = "rgba(185,211,242,0.28)";
+  ctx.strokeStyle = "rgba(255,207,128,0.28)";
   ctx.lineWidth = 4;
   ctx.setLineDash([18, 12]);
   ctx.beginPath();
@@ -221,10 +221,10 @@ async function banner({ ticker, name, paired, stock = false, taxBps, holders = f
   let px = 64;
   let py = 432;
   const pct = (bps) => { const n = Number(bps) / 100; return (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, "")) + "%"; };
-  const pills = [["Paired with " + paired, { fill: "rgba(0,82,255,0.22)", stroke: "rgba(42,109,255,0.7)", ink: "#eef2f7" }]];
-  if (taxBps !== null && taxBps !== undefined) pills.push([pct(taxBps) + " trade fee", { fill: "#131a24", stroke: "#2b3748", ink: "#eef2f7" }]);
+  const pills = [["Paired with " + paired, { fill: "rgba(255,174,41,0.22)", stroke: "rgba(255,174,41,0.7)", ink: "#eef2f7" }]];
+  if (taxBps !== null && taxBps !== undefined) pills.push([pct(taxBps) + " trade fee", { fill: "#191a1d", stroke: "#37383e", ink: "#eef2f7" }]);
   pills.push([holders ? "Holders receive the creator share" : graduated ? "Liquidity locked for good" : "Liquidity locks at graduation",
-    { fill: holders ? "rgba(61,220,151,0.16)" : "#131a24", stroke: holders ? "rgba(61,220,151,0.6)" : "#2b3748", ink: holders ? "#3ddc97" : "#eef2f7" }]);
+    { fill: holders ? "rgba(61,220,151,0.16)" : "#191a1d", stroke: holders ? "rgba(61,220,151,0.6)" : "#37383e", ink: holders ? "#3ddc97" : "#eef2f7" }]);
   for (const [text, look] of pills) {
     ctx.font = "650 26px " + FONT;
     const w = ctx.measureText(text).width + 26 * 1.3;
@@ -259,11 +259,11 @@ function statsCard({ who, figures, top = "", official = false, site = "curbfun.x
   const ctx = canvas.getContext("2d");
   const lines = [];
   const say = (t) => { lines.push(t); return t; };
-  ctx.fillStyle = "#080b11";
+  ctx.fillStyle = "#0a0b0d";
   ctx.fillRect(0, 0, W, H);
   const glow = ctx.createRadialGradient(W * 0.14, H * 0.9, 20, W * 0.14, H * 0.9, W * 0.7);
-  glow.addColorStop(0, "rgba(42,109,255,0.38)");
-  glow.addColorStop(0.5, "rgba(0,82,255,0.1)");
+  glow.addColorStop(0, "rgba(255,174,41,0.38)");
+  glow.addColorStop(0.5, "rgba(255,174,41,0.1)");
   glow.addColorStop(1, "rgba(8,11,17,0)");
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);

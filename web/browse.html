@@ -358,6 +358,7 @@
     <div class="heroCopy">
       <h1 id="heroTitle">Launch a token. <em>Choose its pair.</em></h1>
       <p id="heroLede">Pair your token with crypto or tokenized stocks on Base. Share your creator fees with holders automatically, no claim needed.</p>
+      <p id="heroTerms">No launch fee. Gas applies. <span>Liquidity locks forever at graduation.</span></p>
       <div class="heroActions">
         <a class="btn" id="heroLaunch" href="/launchpad" data-carry><span aria-hidden="true">+</span> Launch a token</a>
         <a class="marketLink" href="/markets" data-carry>Explore markets <span aria-hidden="true">→</span></a>
@@ -367,7 +368,7 @@
     <div class="assetStrip" id="assetStrip" hidden>
       <div class="assetHead">Pair with</div>
       <div class="assetChips" id="assetChips" role="group" aria-label="Paired asset"></div>
-      <button type="button" id="pairToggle" aria-controls="assetChips" aria-expanded="false" hidden>Show all</button>
+      <button type="button" id="pairToggle" aria-label="Show all paired assets" aria-controls="assetChips" aria-expanded="false" hidden>Show all</button>
       <p class="assetNote" id="assetNote" hidden></p>
     </div>
     <a class="heroCard" id="heroCard" hidden>
@@ -395,7 +396,7 @@
       </div>
     </div>
     <div class="exploreActions">
-      <button type="button" id="exploreSearch" aria-label="Search launches from Explore"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search tokens</span></button>
+      <button type="button" id="exploreSearch" aria-label="Search tokens"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search tokens</span></button>
       <button id="watchOnly" type="button" aria-pressed="false"><span aria-hidden="true">☆</span> Watchlist</button>
     </div>
     <div class="exTools">
@@ -417,7 +418,7 @@
           title="Closest to graduating first">Progress</button>
       </div>
       <div class="seg" role="group" aria-label="Launched within">
-        <button type="button" class="chip on" data-range="0" aria-pressed="true">All</button>
+        <button type="button" class="chip on" data-range="0" aria-pressed="true">All time</button>
         <button type="button" class="chip" data-range="86400" aria-pressed="false">24h</button>
         <button type="button" class="chip" data-range="604800" aria-pressed="false">7d</button>
       </div>
@@ -429,7 +430,7 @@
 
   <div class="waitBar" id="waitingBar" hidden></div>
 
-  <div class="listHead" aria-hidden="true">
+  <div class="listHead" id="listHead" aria-hidden="true" hidden>
     <span>Token</span><span>Pair</span><span>Market cap</span><span>Graduation</span><span>Address &amp; age</span>
   </div>
   <div class="grid" id="grid"></div>

@@ -2094,7 +2094,7 @@ function drawChart() {
   grad.id = "tvFill"; grad.setAttribute("x1", "0"); grad.setAttribute("y1", "0"); grad.setAttribute("x2", "0"); grad.setAttribute("y2", "1");
   for (const [off, op] of [["0", "0.35"], ["1", "0"]]) {
     const s = document.createElementNS(NS, "stop");
-    s.setAttribute("offset", off); s.setAttribute("stop-color", "#2a6dff"); s.setAttribute("stop-opacity", op);
+    s.setAttribute("offset", off); s.setAttribute("stop-color", "var(--paint)"); s.setAttribute("stop-opacity", op);
     grad.append(s);
   }
   defs.append(grad);
@@ -2104,11 +2104,11 @@ function drawChart() {
     const yv = y0 + ((y1 - y0) * (i + 0.5)) / 3;
     const line = document.createElementNS(NS, "line");
     line.setAttribute("x1", padL); line.setAttribute("x2", W - padR); line.setAttribute("y1", Y(yv)); line.setAttribute("y2", Y(yv));
-    line.setAttribute("stroke", "#1d2633"); line.setAttribute("stroke-dasharray", "3 4");
+    line.setAttribute("stroke", "var(--line)"); line.setAttribute("stroke-dasharray", "3 4");
     svg.append(line);
     const lab = document.createElementNS(NS, "text");
     lab.setAttribute("x", W - padR + 8); lab.setAttribute("y", Y(yv) + 4);
-    lab.setAttribute("fill", "#94a0b0"); lab.setAttribute("font-size", "11");
+    lab.setAttribute("fill", "var(--dim)"); lab.setAttribute("font-size", "11");
     lab.textContent = fmtY(yv);
     svg.append(lab);
   }
@@ -2117,7 +2117,7 @@ function drawChart() {
     const tv = t0 + ((t1 - t0) * i) / 3;
     const lab = document.createElementNS(NS, "text");
     lab.setAttribute("x", X(tv)); lab.setAttribute("y", H - 8);
-    lab.setAttribute("fill", "#5f6b7c"); lab.setAttribute("font-size", "11");
+    lab.setAttribute("fill", "var(--dimmer)"); lab.setAttribute("font-size", "11");
     lab.setAttribute("text-anchor", i === 0 ? "start" : i === 3 ? "end" : "middle");
     const d = new Date(tv * 1000);
     lab.textContent = (t1 - t0) > 86400 * 2 ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
@@ -2131,12 +2131,12 @@ function drawChart() {
   svg.append(area);
   const line = document.createElementNS(NS, "path");
   line.setAttribute("d", path);
-  line.setAttribute("fill", "none"); line.setAttribute("stroke", "#2a6dff"); line.setAttribute("stroke-width", "2");
+  line.setAttribute("fill", "none"); line.setAttribute("stroke", "var(--paint)"); line.setAttribute("stroke-width", "2");
   line.setAttribute("vector-effect", "non-scaling-stroke");
   svg.append(line);
   const last = shown[shown.length - 1];
   const dot = document.createElementNS(NS, "circle");
-  dot.setAttribute("cx", X(last.t)); dot.setAttribute("cy", Y(last.y)); dot.setAttribute("r", "4"); dot.setAttribute("fill", "#2a6dff");
+  dot.setAttribute("cx", X(last.t)); dot.setAttribute("cy", Y(last.y)); dot.setAttribute("r", "4"); dot.setAttribute("fill", "var(--paint)");
   svg.append(dot);
   box.append(svg);
 }

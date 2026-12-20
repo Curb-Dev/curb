@@ -3,7 +3,8 @@
   "private": true,
   "description": "Browser checks for web/launch.html, as a command that exits non-zero.",
   "scripts": {
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:design": "playwright test -c playwright.design.config.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0"

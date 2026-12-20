@@ -23,7 +23,7 @@ a { color: var(--paint-hi); }
 .pWho input { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); color: var(--ink); border-radius: 10px;
   padding: 11px 12px; font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .pWho input:focus { outline: 2px solid var(--paint-hi); outline-offset: 1px; }
-.btn { background: var(--paint); color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font: 600 14px inherit; font-family: inherit;
+.btn { background: var(--paint); color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 600; font-size: 14px; font-family: inherit;
   cursor: pointer; white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
 .btn:hover { background: var(--paint-hi); }
 .btn:disabled { opacity: 0.5; cursor: default; }
