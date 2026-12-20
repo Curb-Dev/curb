@@ -45,7 +45,9 @@ async function runCli(w: ReturnType<typeof opsWorld>, args: string[], raw: unkno
     globalThis.fetch = saved.fetch;
     for (const k of Object.keys(process.env)) if (!(k in saved.env)) delete process.env[k];
     Object.assign(process.env, saved.env);
-    rmSync(dir, { recursive: true, force: true });
+    // Tried again for a moment: a scanner on Windows can still hold a file
+    // just written there, and the directory then answers ENOTEMPTY.
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 

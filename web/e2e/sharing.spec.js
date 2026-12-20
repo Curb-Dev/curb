@@ -848,12 +848,14 @@ const cutOff = (line) => line.evaluate((el) => {
   return { wide: el.scrollWidth > el.clientWidth, tall: el.scrollHeight > el.clientHeight,
     outside: [...range.getClientRects()].filter((r) => r.width > 0 && (past(r, box) || past(r, card))).length };
 });
-/// A PHONE'S WIDTH, and until the Launches page lays its cards two across
-/// (browse.html's 560px rule): a card's line is then about 136px wide.
+/// A PHONE'S WIDTH, and until the Launches page lays its rows out for one
+/// (curb.css's 800px rule: four tracks, not the seven of the wide list, with
+/// the paid line across the whole row). Its cards are no longer two across.
 async function asAPhone(p, line) {
   await p.setViewportSize({ width: 375, height: 812 });
-  await expect.poll(() => line.evaluate((el) => el.getBoundingClientRect().width),
-    { timeout: 10_000, message: "the card is not a phone's two-across card" }).toBeLessThan(160);
+  await expect.poll(() => line.evaluate((el) => innerWidth === 375 &&
+    getComputedStyle(el.closest(".launch")).gridTemplateColumns.split(" ").length === 4),
+    { timeout: 10_000, message: "the Launches row is not laid out for a phone" }).toBe(true);
 }
 /// Until the page has decided this launch's line with what it read (token.js
 /// drawPaid's data-drawn).
@@ -911,9 +913,9 @@ test("a launch that shares says what it paid its holders, first on its card and 
   await expect(line).toHaveText(new RegExp("^Paid to holders: " + cardFigure(paid, qd).replace(/[.]/g, "\\.") + " NVDAc \\(~\\$[\\d.,]+[KMBT]?\\)$"));
   await expect(line.locator("b")).toHaveText(cardFigure(paid, qd) + " NVDAc");
   await shot(b.p, "paid-card");
-  // AT A PHONE'S WIDTH, TWO CARDS ACROSS: the line wraps, and all of it - the
-  // dollars too - is inside the card. Cut to one line it read "Paid to
-  // holders: 0.025 NVD…", and its title cannot be reached by touch.
+  // AT A PHONE'S WIDTH, ONE LAUNCH A ROW: all of the line - the dollars too -
+  // is inside the row. Cut to one line it read "Paid to holders: 0.025 NVD…",
+  // and its title cannot be reached by touch.
   await asAPhone(b.p, line);
   expect.soft(await cutOff(line), "the line is cut off at a phone's width").toEqual({ wide: false, tall: false, outside: 0 });
   await expect(line).toContainText("(~$");
