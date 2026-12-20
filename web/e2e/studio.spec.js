@@ -669,6 +669,51 @@ test("a window's feed read is made once, a failed one is asked again only when d
   await p.close();
 });
 
+// A WINDOW OF NO LENGTH: the chain's clock in the very second of the first
+// trade (a launch traded the moment it was made; a fork whose clock stands
+// still). The box was not drawn at all - and once drawn, a range picked after
+// it kept the last range's name. Here the page's clock is held still and the
+// head block's time is the first trade's: the window is read as that one
+// second, and each range picked says its own name.
+// RUN BEFORE ANY TEST TRADES ON test 3's LAUNCH AGAIN (the shelves, the last
+// sellable token, the graduation): with a later trade, the window ends at that
+// trade, not the first one, and there is no window of no length to read.
+test("a window that starts and ends in the same second is read as that second, and each range picked says its name", async ({ browser }) => {
+  test.setTimeout(120_000);
+  expect(made, "the launch test 3 made").toBeTruthy();
+  const block = await rpcRaw("eth_getBlockByNumber", ["0x" + made.buy.block.toString(16), false]);
+  const ts = parseInt(block.timestamp, 16);
+  const p = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  await p.addInitScript({ content: "(function () { const t0 = Date.now(); Date.now = () => t0; })();" });
+  await p.route(STATE.rpc, async (route) => {
+    const asked = route.request().postDataJSON();
+    const res = await route.fetch();
+    let body = await res.json();
+    const list = Array.isArray(asked) ? asked : [asked];
+    const answers = Array.isArray(body) ? body : [body];
+    for (const a of answers) {
+      const q = list.find((x) => x.id === a.id);
+      if (q && q.method === "eth_getBlockByNumber" && q.params[0] === "latest" && a.result) a.result.timestamp = "0x" + ts.toString(16);
+    }
+    await route.fulfill({ response: res, json: Array.isArray(body) ? answers : answers[0] });
+  });
+  await p.goto("/token/" + made.token + "?" + new URLSearchParams({ rpc: STATE.rpc, lens: APP.lens }).toString());
+  const box = p.locator("#tvPerf");
+  await expect(box).toBeVisible({ timeout: 60_000 });
+  await expect(box).toHaveAttribute("data-a", /./, { timeout: 60_000 });
+  await expect(p.locator("#tvPerf .tvPerfWhen")).toHaveText("Since its first trade");
+  expect(Number(await box.getAttribute("data-start"))).toBe(ts);
+  expect(Number(await box.getAttribute("data-end")), "a window of no length is read as one second").toBe(ts + 1);
+  for (const [r, name] of [["3600", "1H"], ["21600", "6H"], ["0", "Since its first trade"], ["86400", "1D"]]) {
+    await p.click('#tvRanges [data-r="' + r + '"]');
+    await expect(p.locator("#tvPerf .tvPerfWhen"), "after picking " + name).toHaveText(name);
+  }
+  expect(errors).toEqual([]);
+  await p.close();
+});
+
 test("the home's shelves show what the chain says puts a launch on them, and none without one", async ({ browser }) => {
   test.setTimeout(240_000);
   expect(made, "the launch the trade test made").toBeTruthy();
@@ -930,7 +975,10 @@ test("the preview prices a launch after its creator's first buy, typed as an amo
   const factory = await wethFactory();
   const { per } = await feedPer(WETH_ASSET);
   const launched = {};
-  for (const [mode, value, sym, holders] of [["amount", "0.5", "DEVA", true], ["pct", "5", "DEVP", false]]) {
+  // AN AMOUNT UNDER THE FIRST-BUY CEILING: the e2e WETH factory's 20% of the
+  // supply costs about 0.43 ETH, so 0.5 was capped by the form and the sentence
+  // rightly said 0.425257 ETH for 19.99% - not the amount typed.
+  for (const [mode, value, sym, holders] of [["amount", "0.2", "DEVA", true], ["pct", "5", "DEVP", false]]) {
     const p = await openPage(browser, formUrl(APP.lens, factory), { account: OWNER });
     await formRead(p, WETH);
     await p.evaluate(() => window.CurbApp.connect());
@@ -949,7 +997,7 @@ test("the preview prices a launch after its creator's first buy, typed as an amo
       trades: e.querySelector('[data-k="trades"]').textContent, text: e.innerText }));
     expect(shown.trades).toBe("1");
     expect(shown.text).toMatch(mode === "pct" ? /After your own first buy: [0-9.,]+ ETH for 5\.0\d% of the supply, made in the launch's own transaction\./
-      : /After your own first buy: 0\.5 ETH for [0-9.]+% of the supply, made in the launch's own transaction\./);
+      : /After your own first buy: 0\.2 ETH for [0-9.]+% of the supply, made in the launch's own transaction\./);
     await p.click("#pvClose");
     await p.click("#create");
     await expect(p.locator("#msg")).toContainText("Launched", { timeout: 60_000 });
@@ -987,46 +1035,4 @@ test("the preview prices a launch after its creator's first buy, typed as an amo
   await expect(shelf.locator('[data-k="figure"]')).toHaveText("$" + compact(2 * per));
   expect(home.errors).toEqual([]);
   await home.close();
-});
-
-// A WINDOW OF NO LENGTH: the chain's clock in the very second of the first
-// trade (a launch traded the moment it was made; a fork whose clock stands
-// still). The box was not drawn at all - and once drawn, a range picked after
-// it kept the last range's name. Here the page's clock is held still and the
-// head block's time is the first trade's: the window is read as that one
-// second, and each range picked says its own name.
-test("a window that starts and ends in the same second is read as that second, and each range picked says its name", async ({ browser }) => {
-  test.setTimeout(120_000);
-  expect(made, "the launch test 3 made").toBeTruthy();
-  const block = await rpcRaw("eth_getBlockByNumber", ["0x" + made.buy.block.toString(16), false]);
-  const ts = parseInt(block.timestamp, 16);
-  const p = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  const errors = [];
-  p.on("pageerror", (e) => errors.push(e.message));
-  await p.addInitScript({ content: "(function () { const t0 = Date.now(); Date.now = () => t0; })();" });
-  await p.route(STATE.rpc, async (route) => {
-    const asked = route.request().postDataJSON();
-    const res = await route.fetch();
-    let body = await res.json();
-    const list = Array.isArray(asked) ? asked : [asked];
-    const answers = Array.isArray(body) ? body : [body];
-    for (const a of answers) {
-      const q = list.find((x) => x.id === a.id);
-      if (q && q.method === "eth_getBlockByNumber" && q.params[0] === "latest" && a.result) a.result.timestamp = "0x" + ts.toString(16);
-    }
-    await route.fulfill({ response: res, json: Array.isArray(body) ? answers : answers[0] });
-  });
-  await p.goto("/token/" + made.token + "?" + new URLSearchParams({ rpc: STATE.rpc, lens: APP.lens }).toString());
-  const box = p.locator("#tvPerf");
-  await expect(box).toBeVisible({ timeout: 60_000 });
-  await expect(box).toHaveAttribute("data-a", /./, { timeout: 60_000 });
-  await expect(p.locator("#tvPerf .tvPerfWhen")).toHaveText("Since its first trade");
-  expect(Number(await box.getAttribute("data-start"))).toBe(ts);
-  expect(Number(await box.getAttribute("data-end")), "a window of no length is read as one second").toBe(ts + 1);
-  for (const [r, name] of [["3600", "1H"], ["21600", "6H"], ["0", "Since its first trade"], ["86400", "1D"]]) {
-    await p.click('#tvRanges [data-r="' + r + '"]');
-    await expect(p.locator("#tvPerf .tvPerfWhen"), "after picking " + name).toHaveText(name);
-  }
-  expect(errors).toEqual([]);
-  await p.close();
 });

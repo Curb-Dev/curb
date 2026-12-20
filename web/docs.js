@@ -606,8 +606,9 @@
       }
       article.setAttribute("aria-busy", "false");
       document.title = out.title ? out.title + " — Curb Docs" : "Curb Docs";
-      var links = buildToc(out.headings);
-      watch(out.headings, links);
+      var shown = listed(out.headings);
+      var links = buildToc(shown);
+      watch(shown, links);
       jumpToHash();
     }
 
@@ -645,6 +646,19 @@
       }
       box.appendChild(hint);
       article.appendChild(box);
+    }
+
+    // THE FAQ'S QUESTIONS ARE NOT LISTED in the contents, only "FAQ": seven
+    // questions, most of two lines in the column, pushed "Paired-asset
+    // addresses" under a 900px window's fold once Sprint 3 and 4 added their
+    // sections. The FAQ entry lands on all of them at once, and while they are
+    // read the contents keep "FAQ" lit.
+    function listed(headings) {
+      var under = null;
+      return headings.filter(function (h) {
+        if (h.level === 2) under = h.id;
+        return !(h.level === 3 && under === "faq");
+      });
     }
 
     function buildToc(headings) {

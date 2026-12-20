@@ -269,11 +269,13 @@
       say("err", "This post would be refused on chain. If no post was ever made on Curb on this network, its post formats may not be registered yet.");
       return false;
     }
-    const tx = window.CurbBuilder ? window.CurbBuilder.attribute({ from: who, to: call.to, data: call.data }) : { from: who, to: call.to, data: call.data };
+    // CURB'S BUILDER CODE ON EVERY POST, as on every transaction the site sends
+    // (builder-code.js, loaded before this file; site.spec checks each sender).
+    const signed = window.CurbBuilder.attribute({ from: who, to: call.to, data: call.data });
     say("wait", "Confirm in your wallet…");
     let hash;
     try {
-      hash = await eth.request({ method: "eth_sendTransaction", params: [tx] });
+      hash = await eth.request({ method: "eth_sendTransaction", params: [signed] });
     } catch (e) {
       say("err", e && e.code === 4001 ? "Cancelled." : String((e && e.message) || e));
       return false;

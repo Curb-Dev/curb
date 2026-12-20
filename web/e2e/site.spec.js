@@ -543,6 +543,8 @@ test("the bar reads a saved pair only when the person set it, and a half link re
 
 /// THE DOCS ARE docs.md, RENDERED, with a table of contents that matches the
 /// headings it was built from - every entry lands on a heading that exists.
+/// The FAQ's questions are the one exception: the contents name "FAQ" only
+/// (docs.js listed()), so the column fits a 900px window (the test below).
 test("the docs page renders docs.md, and its contents lead to real headings", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -550,11 +552,18 @@ test("the docs page renders docs.md, and its contents lead to real headings", as
   await page.waitForSelector("#docArticle h2", { timeout: 10_000 });
   await expect(page).toHaveTitle(/Curb Docs/);
   const r = await page.evaluate(() => {
-    const heads = [...document.querySelectorAll("#docArticle h2, #docArticle h3")].map((h) => h.id);
+    let under = null;
+    const all = [...document.querySelectorAll("#docArticle h2, #docArticle h3")].map((h) => {
+      if (h.tagName === "H2") under = h.id;
+      return { id: h.id, faq: h.tagName === "H3" && under === "faq" };
+    });
+    const heads = all.filter((h) => !h.faq).map((h) => h.id);
     const toc = [...document.querySelectorAll("#docTocList a")].map((a) => a.getAttribute("href"));
-    return { heads, toc, missing: toc.filter((h) => !document.getElementById(h.slice(1))) };
+    return { heads, toc, questions: all.filter((h) => h.faq).length, missing: toc.filter((h) => !document.getElementById(h.slice(1))) };
   });
   expect(r.heads.length, "no sections were rendered").toBeGreaterThan(5);
+  expect(r.questions, "the FAQ has no questions, so leaving them out proves nothing").toBeGreaterThan(0);
+  expect(r.toc, "the contents do not lead to the FAQ").toContain("#faq");
   expect(r.toc, "the contents do not list the headings in order").toEqual(r.heads.map((id) => "#" + id));
   expect(r.missing, "a contents entry points nowhere").toEqual([]);
   expect(errors).toEqual([]);
@@ -1012,7 +1021,7 @@ test("every transaction the site sends carries CURB's Base Builder Code, and not
   const WEB = path.join(__dirname, "..");
   const senders = fs.readdirSync(WEB).filter((f) => f.endsWith(".js") && !["walletconnect.js", "wallet-stub.js"].includes(f))
     .filter((f) => fs.readFileSync(path.join(WEB, f), "utf8").includes('"eth_sendTransaction"')).sort();
-  expect(senders, "a file sends transactions without being checked here").toEqual(["app.js", "launch.js", "sharing-page.js"]);
+  expect(senders, "a file sends transactions without being checked here").toEqual(["app.js", "community.js", "launch.js", "sharing-page.js"]);
   for (const f of senders) {
     const src = fs.readFileSync(path.join(WEB, f), "utf8");
     const sends = src.split("\n").filter((l) => l.includes('"eth_sendTransaction"') && !l.trim().startsWith("//"));
@@ -1021,7 +1030,7 @@ test("every transaction the site sends carries CURB's Base Builder Code, and not
     expect(src, f + " never attributes").toMatch(/const signed = window\.CurbBuilder\.attribute\(/);
   }
   // AND EVERY PAGE THAT RUNS ONE LOADS THE HELPER FIRST.
-  for (const [html, script] of [["app.html", "app.js"], ["launch.html", "launch.js"], ["sharing.html", "sharing-page.js"]]) {
+  for (const [html, script] of [["app.html", "app.js"], ["app.html", "community.js"], ["launch.html", "launch.js"], ["sharing.html", "sharing-page.js"]]) {
     const src = fs.readFileSync(path.join(WEB, html), "utf8");
     const helper = src.search(/<script src="\/?builder-code\.js"><\/script>/);
     const at = src.search(new RegExp('<script src="/?' + script.replace(".", "\\.") + '"></script>'));
@@ -1034,12 +1043,13 @@ test("every transaction the site sends carries CURB's Base Builder Code, and not
 
 // ================================================================ addresses
 // EVERY PAGE BY ITS NAME: /launchpad, /launches, /curb, /docs, /migrate,
-// /terms and /sharing answer with their page, the name with a slash after it is
+// /terms, /sharing, /markets, /portfolio, /creator, /communities and /sdk answer with their page, the name with a slash after it is
 // sent on to the name (a page under /docs/ would look for its files in /docs/),
 // the .html addresses still work, and the two hosts and the test server agree.
 test("every page answers by its name, a slash after it is sent on, and the hosts say the same", async ({ page, request }) => {
   const NAMES = { launchpad: "app.html", launches: "browse.html", curb: "curb.html", docs: "docs.html",
-    migrate: "migrate.html", terms: "terms.html", sharing: "sharing.html", markets: "markets.html" };
+    migrate: "migrate.html", terms: "terms.html", sharing: "sharing.html", markets: "markets.html",
+    portfolio: "portfolio.html", creator: "creator.html", communities: "communities.html", sdk: "sdk.html" };
   const titleOf = (file) => (fs.readFileSync(path.join(__dirname, "..", file), "utf8").match(/<title>([^<]*)<\/title>/) || [])[1];
   for (const [name, file] of Object.entries(NAMES)) {
     const res = await request.get("/" + name);
@@ -1067,7 +1077,7 @@ test("every page answers by its name, a slash after it is sent on, and the hosts
   await page.goto("/docs");
   await barReady(page);
   expect(await page.locator("#siteBar .cbNav a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))))
-    .toEqual(["/curb", "/launches", "/markets", "/sharing", "/docs"]);
+    .toEqual(["/curb", "/launches", "/markets", "/portfolio", "/sharing", "/docs"]);
   expect(await page.locator("#siteBar .cbBrand").getAttribute("href")).toBe("/");
   expect(await page.locator("#siteBar .cbCta").getAttribute("href")).toBe("/launchpad");
   await page.locator("#siteBar .cbCta").click();

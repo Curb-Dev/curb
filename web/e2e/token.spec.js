@@ -1547,8 +1547,10 @@ async function asPublicEndpoint(p, gap, opts = {}) {
     if (msg.method !== "eth_getLogs") return route.fallback();
     const f = msg.params[0];
     // THE HISTORY'S OWN READS NAME ONE ADDRESS; holder sharing's name a list,
-    // and are left alone so the counts below are the history's.
-    if (typeof f.address !== "string") return route.fallback();
+    // and are left alone so the counts below are the history's. So is the
+    // community section's read of EAS (community.js, Sprint 4): one address,
+    // from the launch's block to the head it reads itself.
+    if (typeof f.address !== "string" || f.address.toLowerCase() === "0x4200000000000000000000000000000000000021") return route.fallback();
     const from = parseInt(f.fromBlock, 16), to = parseInt(f.toBlock, 16);
     seen.asked.push([from, to]);
     if (opts.limit && to - from + 1 > opts.limit) {
