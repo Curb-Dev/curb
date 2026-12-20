@@ -59,7 +59,15 @@
       $("ebFill").style.width = (l.progressBps / 100).toFixed(1) + "%";
       card.setAttribute("aria-label", "$" + sym + " on Curb");
       const paired = unit ? " · paired with " + unit : "";
-      done("true", "$" + sym, (l.statusName === "selling" ? (l.progressBps / 100).toFixed(1) + "% to graduation" : "Trading on Uniswap") + paired);
+      // WHERE IT TRADES, BY ITS STATUS (Codex, final review 08): only a
+      // graduated launch trades on Uniswap; a waiting one has reached its
+      // target and is still on its curve until it is moved into its pool.
+      const LINE = {
+        selling: (l.progressBps / 100).toFixed(1) + "% to graduation",
+        waiting: "Target reached · moves to Uniswap next",
+        graduated: "Trading on Uniswap",
+      };
+      done("true", "$" + sym, (LINE[l.statusName] || "") + paired);
     } catch {
       done("bad", "Could not read", "The chain did not answer. Try again later.");
     }

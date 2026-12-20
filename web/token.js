@@ -1944,7 +1944,7 @@ async function timeTrades() {
 /// one timer to draw it. A read for a window the page has left is dropped.
 const PERF_FRESH_MS = 60 * 1000;
 const PERF_RETRY_MS = 5000;
-const perf = { key: "", res: undefined, next: 0, fails: 0, asking: "", timer: 0, s: null, e: null };
+const perf = { key: "", res: undefined, next: 0, fails: 0, asking: "", timer: 0, s: null, e: null, seq: 0 };
 /// AN ANSWER IS DRAWN WHEN IT COMES, into the window it was asked for: from the
 /// edges that window was last drawn with, not through drawChart, which draws
 /// nothing while the launch or its dollar rate is being read again - and left
@@ -1980,19 +1980,24 @@ function drawPerf(s, e) {
   }
   if (Date.now() >= perf.next && perf.asking !== key && Prices && Prices.feedChange) {
     const seconds = Math.round(e.t - s.t), now = Math.round(e.t);
+    // EACH ASK ITS OWN NUMBER: only the latest one's answer, failure and
+    // clean-up touch the window (Codex, final review 09). Picked A, B and A
+    // again, the first A's answer - for the window as it was then, and late -
+    // was drawn over the second's.
+    const seq = ++perf.seq;
     perf.asking = key;
     Prices.feedChange({ call, quote: ctx.quote, seconds, now })
       .then((r) => {
-        if (perf.key !== key) return;
+        if (perf.key !== key || perf.seq !== seq) return;
         Object.assign(perf, { res: r && !r.partial && isFinite(r.change) ? r : null, next: Date.now() + PERF_FRESH_MS, fails: 0 });
       }, () => {
-        if (perf.key !== key) return;
+        if (perf.key !== key || perf.seq !== seq) return;
         perf.fails++;
         const wait = Math.min(PERF_FRESH_MS, PERF_RETRY_MS * 2 ** (perf.fails - 1));
         Object.assign(perf, { res: perf.res === undefined ? null : perf.res, next: Date.now() + wait });
         if (!perf.timer) perf.timer = setTimeout(() => { perf.timer = 0; perfAgain(perf.key); }, wait + 50);
       })
-      .finally(() => { if (perf.asking === key) perf.asking = ""; perfAgain(key); });
+      .finally(() => { if (perf.seq !== seq) return; if (perf.asking === key) perf.asking = ""; perfAgain(key); });
   }
   const r = perf.res;
   const a = r ? r.change : null;

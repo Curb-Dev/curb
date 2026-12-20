@@ -30,6 +30,17 @@ function marks() {
   try { const j = JSON.parse(localStorage.getItem(MARKS_KEY) || "{}"); return j && typeof j === "object" && !Array.isArray(j) ? j : {}; } catch { return {}; }
 }
 function saveMarks(m) { try { localStorage.setItem(MARKS_KEY, JSON.stringify(m)); } catch { /* kept for the visit only */ } }
+/// MARKS ONLY FOR WHAT IS NOTIFIED OF NOW (Codex, final review 10): a token
+/// whose notifications are turned off - the last one too - keeps no mark, so
+/// turned on again it starts from the price then, and a move made while it
+/// was off is not said as a move.
+function prune() {
+  const on = new Set(granted() ? P.watchList().filter((e) => e.notify).map((e) => e.token) : []);
+  const m = marks();
+  let cut = false;
+  for (const k of Object.keys(m)) if (!on.has(k)) { delete m[k]; cut = true; }
+  if (cut) saveMarks(m);
+}
 
 // ------------------------------------------------------------------ reading
 let rpcId = 0;
@@ -96,7 +107,7 @@ async function check() {
   if (checking) return checking;
   checking = (async () => {
     const rules = P.watchList().filter((e) => e.notify);
-    if (!rules.length || !granted()) return 0;
+    if (!rules.length || !granted()) { prune(); return 0; }
     const now = await readAll();
     if (!now) return 0;
     const m = marks();
@@ -158,6 +169,7 @@ async function enable() {
 
 let timer = 0;
 function start() {
+  prune();
   const want = granted() && P.watchList().some((e) => e.notify);
   if (want && !timer) {
     timer = setInterval(check, POLL_MS);

@@ -130,3 +130,40 @@ test('token page: historyStart reads from the creation where it is recent or the
   assert.deepEqual(plain(box.historyStart(900_000, floor, null)), { from: floor, partial: true }, 'old, no file');
   assert.deepEqual(plain(box.historyStart(null, floor, { from: 0 })), { from: floor, partial: true }, 'no creation found');
 });
+
+// THE CHART'S CHANGE OVER A WINDOW (Codex, final review 09): picked A, then
+// B, then A again, the first A's answer - late, for the window as it was then -
+// does not overwrite the second's. The part of token.js from the window's
+// state to drawChart, as the file has it.
+test('token page: in A, B, A the first late answer for A does not overwrite the latest', async () => {
+  const part = SRC.slice(SRC.indexOf('const PERF_FRESH_MS'), SRC.indexOf('function drawChart()'));
+  assert.ok(part.includes('function drawPerf('), 'the slice holds drawPerf');
+  const T: any = { token: TOKEN, range: 3600 };
+  const box: any = { dataset: {}, hidden: false, replaceChildren() {} };
+  const answers: ((v: unknown) => void)[] = [];
+  const Prices = { feedChange: () => new Promise((res) => answers.push(res)) };
+  const doc = { createElement: () => ({ dataset: {}, append() {}, set textContent(_v: string) {} }), createTextNode: (x: string) => x };
+  const draw = new Function('T', 'Prices', 'call', '$', 'document', 'S', 'quoteSym', 'drawChart', part + '\nreturn drawPerf;')(
+    T, Prices, null, () => box, doc, () => ({ ctx: { quote: FACTORY } }), () => 'ETH', () => {});
+  draw({ t: 100, p: 1 }, { t: 3700, p: 2 });
+  T.range = 21600;
+  draw({ t: 101, p: 1 }, { t: 21701, p: 2 });
+  T.range = 3600;
+  draw({ t: 110, p: 1 }, { t: 3710, p: 2 });
+  assert.equal(answers.length, 3, 'A asked again on its return');
+  const finish = async (i: number) => { answers[i]({ change: (i + 1) / 10, start: { id: i }, now: { id: i + 11 } }); await new Promise((r) => setImmediate(r)); };
+  await finish(2);
+  const latest = box.dataset.a;
+  assert.ok(latest !== undefined, 'the latest answer is drawn');
+  // EACH LATE ANSWER, THEN THE WINDOW DRAWN AGAIN (as any new trade draws it):
+  // what it shows is still the latest answer, not one kept from a late one.
+  const again = () => draw({ t: 110, p: 1 }, { t: 3710, p: 2 });
+  await finish(0);
+  assert.equal(box.dataset.a, latest, 'the first A, answering late, is not drawn over it');
+  again();
+  assert.equal(box.dataset.a, latest, 'nor kept, to be drawn at the next draw');
+  await finish(1);
+  again();
+  assert.equal(box.dataset.a, latest, 'nor is B');
+  assert.equal(answers.length, 3, 'drawn again, nothing more is asked within the minute');
+});

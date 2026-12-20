@@ -123,7 +123,9 @@ test("the card shows the launch as the chain has it, from the site's own endpoin
   await expect(f.locator("#ebSymbol")).toHaveText("$" + symbol);
   const quoteSym = textOf(await rawCall(view.quote, sel("symbol()")));
   const shown = quoteSym === "WETH" ? "ETH" : quoteSym;
-  const pct = view.status === 1 ? (Number((view.real * 10000n) / view.threshold) / 100).toFixed(1) + "% to graduation" : "Trading on Uniswap";
+  // WHERE IT TRADES, BY ITS STATUS: a waiting launch is still on its curve
+  // (Codex, final review 08) - only a graduated one trades on Uniswap.
+  const pct = { 1: (Number((view.real * 10000n) / view.threshold) / 100).toFixed(1) + "% to graduation", 2: "Target reached · moves to Uniswap next", 3: "Trading on Uniswap" }[view.status];
   await expect(f.locator("#ebLine")).toHaveText(pct + " · paired with " + shown);
   await expect(f.locator("#ebStatus")).toHaveText({ 1: "Bonding curve", 2: "Graduating", 3: "Graduated" }[view.status]);
   await expect(card).toHaveAttribute("href", base + "/token/" + TOKEN);
