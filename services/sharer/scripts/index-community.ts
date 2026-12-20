@@ -33,8 +33,11 @@
 // Reads CURB_SHARER_CONFIG and the secrets rpc_urls and data_repo_token, as
 // scripts/index-history.ts does.
 
+import { lookup as dnsLookupCb, type LookupAddress } from 'node:dns';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { request as httpsRequest } from 'node:https';
+import { Readable } from 'node:stream';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +56,8 @@ export const communityPath = (chainId: number, token: string): string => `sharin
 export const listPath = (chainId: number): string => `sharing/${chainId}/communities.json`;
 /** A link is checked again this long after its last check. */
 export const RECHECK_AFTER = 7 * 86400;
+/** A link whose other side could not be read is tried again this long after. */
+export const RETRY_UNREAD = 3600;
 /** At most this many links are checked in one run; the rest wait. */
 export const CHECKS_PER_RUN = 25;
 /** The list is rewritten with nothing new once its cursor is this far behind
@@ -78,7 +83,28 @@ export interface Post extends Base { by: string; text: string }
 export interface Link extends Base { by: string; field: string; value: string; proof: string }
 export interface Vote extends Base { voter: string; choice: number; weight: string }
 export interface Poll extends Base { by: string; question: string; choices: string[]; ends: number; snapshot: number; votes: Vote[]; tally: string[]; voters: number }
-export interface Check { ok: boolean; at: number; how: string }
+/** WHAT A CHECK FOUND (Codex, final review, risk C): the other side read and
+ *  naming the token, read and not naming it, or not read at all - three
+ *  things, not two. */
+export type CheckState = 'found' | 'absent' | 'unread';
+/** `at`: when the result was found; `tried`: the last try that could not
+ *  read the other side, which changes no earlier result. */
+export interface Check { ok: boolean; at: number; how: string; state?: CheckState; tried?: number }
+export interface LinkResult { ok: boolean; state: CheckState; how: string }
+/** A LINK DUE A CHECK, for the step that reads other sites (`--check`). */
+export interface DueLink { token: string; uid: string; field: string; value: string; proof: string }
+/** WHEN A LINK IS NEXT DUE: a week after a result; an hour after a try that
+ *  could not read the other side. */
+export const nextCheckOf = (c: Check | undefined): number =>
+  !c ? 0 : c.tried !== undefined && c.tried >= c.at ? c.tried + RETRY_UNREAD : c.at + RECHECK_AFTER;
+/** A CHECK'S RESULT, KEPT: a page that could not be read is no evidence - it
+ *  leaves an earlier result standing, and is tried again within the hour
+ *  rather than taken as a week's "does not name it". */
+export function settle(was: Check | undefined, v: LinkResult, now: number): Check {
+  if (v.state !== 'unread') return { ok: v.ok, at: now, how: v.how, state: v.state };
+  if (was && was.state !== 'unread') return { ...was, tried: now };
+  return { ok: false, at: now, how: v.how, state: 'unread', tried: now };
+}
 export interface CommunityFile {
   schema: string;
   chainId: number;
@@ -90,6 +116,10 @@ export interface CommunityFile {
   /** The last check of each link in force, by its post's uid. */
   checks: Record<string, Check>;
   proposals: Poll[];
+  /** Every post of this launch up to and including this block is in this
+   *  file, as it was written. The list's entry names it (fileTo), so the site
+   *  can tell a file older than the list from the one the list describes. */
+  to?: number;
 }
 export interface ListEntry {
   updates: number;
@@ -103,6 +133,9 @@ export interface ListEntry {
   verified: string[];
   /** When a link in force is next due a check, 0 with none. */
   nextCheck: number;
+  /** The `to` of the launch's file this entry was made from (Codex, final
+   *  review 04): a file with an older one is a stale copy, missing posts. */
+  fileTo?: number;
 }
 export interface ListFile {
   schema: string;
@@ -130,6 +163,7 @@ export function parseCommunity(bytes: Uint8Array | null, chainId: number, token:
     const f = JSON.parse(Buffer.from(bytes).toString('utf8')) as CommunityFile;
     if (f.schema !== SCHEMA || f.chainId !== chainId || f.token !== token.toLowerCase() || !isAddr(f.creator)) return null;
     if (![f.posts, f.links, f.proposals].every(Array.isArray) || typeof f.checks !== 'object' || !f.checks) return null;
+    if (f.to !== undefined && !isNat(f.to)) return null;
     if (!f.posts.every((p) => baseOk(p) && isAddr(p.by) && typeof p.text === 'string')) return null;
     if (!f.links.every((l) => baseOk(l) && isAddr(l.by) && typeof l.field === 'string' && typeof l.value === 'string' && typeof l.proof === 'string')) return null;
     for (const p of f.proposals) {
@@ -180,6 +214,57 @@ export function publicAddress(ip: string): boolean {
     return true;
   }
   return false;
+}
+/** THE ADDRESS IS CHECKED WHERE THE CONNECTION IS MADE (Codex, final review,
+ *  risk B): the socket connects only to what this lookup answers, and it
+ *  answers only public addresses - a host that resolves to a public address
+ *  for the check before and a private one for the connection (DNS
+ *  rebinding) is refused by the connection itself. */
+export type Lookup = (hostname: string, options: { all?: boolean } | number | undefined,
+  cb: (err: NodeJS.ErrnoException | null, address?: string | LookupAddress[], family?: number) => void) => void;
+type Resolve = (hostname: string, options: { all: true; verbatim: true }, cb: (err: NodeJS.ErrnoException | null, addrs: LookupAddress[]) => void) => void;
+export const publicLookup: Lookup = publicLookupWith(dnsLookupCb as unknown as Resolve);
+/** publicLookup over the given resolver (a test's own). */
+export function publicLookupWith(resolve: Resolve): Lookup {
+  return (hostname, options, cb) => resolve(hostname, { all: true, verbatim: true }, (err, addrs) => {
+    if (err) return cb(err);
+    const list = addrs as LookupAddress[];
+    if (!list.length || !list.every((a) => publicAddress(a.address))) {
+      return cb(Object.assign(new Error('not a public address: ' + hostname), { code: 'ENOTPUBLIC' }));
+    }
+    if (typeof options === 'object' && options && options.all) return cb(null, list);
+    cb(null, list[0].address, list[0].family);
+  });
+}
+/** fetch, over https, through publicLookup: GET only, no redirect followed
+ *  (fetchText follows them itself, each checked again). */
+export function pinnedFetch(lookup: Lookup = publicLookup): typeof fetch {
+  return (async (input: string | URL, init: { headers?: Record<string, string>; signal?: AbortSignal } = {}) => {
+    const u = new URL(String(input));
+    if (u.protocol !== 'https:') throw new Error('https only');
+    return await new Promise<Response>((resolve, reject) => {
+      const req = httpsRequest({
+        host: u.hostname, port: 443, path: u.pathname + u.search, method: 'GET', headers: init.headers, servername: u.hostname,
+        lookup: lookup as never, timeout: 10_000,
+      }, (res) => {
+        const status = res.statusCode || 0;
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : String(v));
+        const none = status === 204 || status === 304 || (status >= 300 && status < 400);
+        if (none) res.resume();
+        try {
+          resolve(new Response(none ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), { status, headers }));
+        } catch (e) {
+          res.destroy();
+          reject(e);
+        }
+      });
+      req.on('timeout', () => req.destroy(new Error('timed out')));
+      req.on('error', reject);
+      if (init.signal) init.signal.addEventListener('abort', () => req.destroy(new Error('aborted')), { once: true });
+      req.end();
+    });
+  }) as unknown as typeof fetch;
 }
 async function body(res: Response): Promise<string | null> {
   const said = Number(res.headers.get('content-length') || 0);
@@ -237,25 +322,30 @@ const has = (text: string | null, token: string): boolean => !!text && text.toLo
  *  /.well-known/curb.txt); the X post the creator named, by the account
  *  linked (X's public oEmbed); the Telegram post named, in the channel linked,
  *  or else the channel's own description. */
-export async function verifyLink(d: CheckDeps, l: Pick<Link, 'field' | 'value' | 'proof'>, token: string): Promise<{ ok: boolean; how: string }> {
+export async function verifyLink(d: CheckDeps, l: Pick<Link, 'field' | 'value' | 'proof'>, token: string): Promise<LinkResult> {
+  const found = (how: string): LinkResult => ({ ok: true, state: 'found', how });
+  const absent = (how: string): LinkResult => ({ ok: false, state: 'absent', how });
+  const unread = (how: string): LinkResult => ({ ok: false, state: 'unread', how });
   if (l.field === 'website') {
-    if (has(await fetchText(d, l.value), token)) return { ok: true, how: 'page' };
+    const page = await fetchText(d, l.value);
+    if (has(page, token)) return found('page');
     const origin = new URL(l.value).origin;
-    if (has(await fetchText(d, origin + '/.well-known/curb.txt'), token)) return { ok: true, how: 'well-known' };
-    return { ok: false, how: 'the page does not name the token' };
+    const known = await fetchText(d, origin + '/.well-known/curb.txt');
+    if (has(known, token)) return found('well-known');
+    return page === null ? unread('the page could not be read') : absent('the page does not name the token');
   }
   if (l.field === 'x') {
-    if (!l.proof) return { ok: false, how: 'no post named' };
+    if (!l.proof) return absent('no post named');
     const text = await fetchText(d, 'https://publish.twitter.com/oembed?omit_script=true&dnt=true&url=' + encodeURIComponent(l.proof));
-    if (!text) return { ok: false, how: 'the post could not be read' };
+    if (!text) return unread('the post could not be read');
     try {
       const j = JSON.parse(text) as { author_url?: string; html?: string };
       const handle = l.value.split('/').pop()!.toLowerCase();
       const author = String(j.author_url || '').toLowerCase().replace(/\/+$/, '').split('/').pop();
-      if (author !== handle) return { ok: false, how: 'the post is by another account' };
-      return has(String(j.html || ''), token) ? { ok: true, how: 'post' } : { ok: false, how: 'the post does not name the token' };
+      if (author !== handle) return absent('the post is by another account');
+      return has(String(j.html || ''), token) ? found('post') : absent('the post does not name the token');
     } catch {
-      return { ok: false, how: 'the post could not be read' };
+      return unread('the post could not be read');
     }
   }
   if (l.field === 'telegram') {
@@ -263,14 +353,30 @@ export async function verifyLink(d: CheckDeps, l: Pick<Link, 'field' | 'value' |
     if (l.proof) {
       const post = l.proof.split('/').slice(-2).join('/');
       const text = await fetchText(d, l.proof + '?embed=1&mode=tme');
-      if (text && text.toLowerCase().includes(('data-post="' + post + '"').toLowerCase()) && has(text, token)) return { ok: true, how: 'post' };
-      return { ok: false, how: 'the post does not name the token' };
+      if (text === null) return unread('the post could not be read');
+      if (text.toLowerCase().includes(('data-post="' + post + '"').toLowerCase()) && has(text, token)) return found('post');
+      return absent('the post does not name the token');
     }
     const page = await fetchText(d, 'https://t.me/' + name);
-    const m = page && (page.match(/<meta property="og:description" content="([^"]*)"/i) || page.match(/class="tgme_page_description[^"]*"[^>]*>([\s\S]*?)<\/div>/i));
-    return m && has(m[1], token) ? { ok: true, how: 'description' } : { ok: false, how: 'the channel does not name the token' };
+    if (page === null) return unread('the channel could not be read');
+    const m = page.match(/<meta property="og:description" content="([^"]*)"/i) || page.match(/class="tgme_page_description[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    return m && has(m[1], token) ? found('description') : absent('the channel does not name the token');
   }
-  return { ok: false, how: 'not checked' };
+  return absent('not checked');
+}
+
+/** THE STEP THAT READS OTHER SITES (`--check`): each due link checked, with
+ *  no endpoint, no data repo and no secret in reach. */
+export async function checkLinks(d: CheckDeps, due: DueLink[]): Promise<Record<string, LinkResult>> {
+  const out: Record<string, LinkResult> = {};
+  for (const l of due.slice(0, CHECKS_PER_RUN)) {
+    try {
+      out[l.uid] = await verifyLink(d, l, l.token);
+    } catch {
+      out[l.uid] = { ok: false, state: 'unread', how: 'the check failed' };
+    }
+  }
+  return out;
 }
 
 // ------------------------------------------------------------- the indexing
@@ -298,6 +404,9 @@ export interface CommunityDeps extends CheckDeps {
   log(line: string): void;
   /** Unix seconds now. */
   now(): number;
+  /** false: no other site is read here - the links due are returned (`due`)
+   *  for the step that reads them (`--check`), which holds no secret. */
+  checkLinks?: boolean;
 }
 
 const empty = (chainId: number, token: string, creator: string): CommunityFile =>
@@ -308,7 +417,7 @@ export function entryOf(R: Rules, f: CommunityFile): ListEntry {
   const profile = R.profileOf(f.links) as Record<string, Link>;
   const fields = Object.keys(profile).sort();
   const verified = fields.filter((k) => f.checks[profile[k].uid]?.ok).sort();
-  const due = fields.filter((k) => k !== 'note').map((k) => (f.checks[profile[k].uid]?.at ?? 0) + (f.checks[profile[k].uid] ? RECHECK_AFTER : 0));
+  const due = fields.filter((k) => k !== 'note').map((k) => nextCheckOf(f.checks[profile[k].uid]));
   return {
     updates: f.posts.length,
     last: f.posts.reduce((m, p) => Math.max(m, p.time), 0),
@@ -317,11 +426,12 @@ export function entryOf(R: Rules, f: CommunityFile): ListEntry {
     links: fields,
     verified,
     nextCheck: due.length ? Math.min(...due) : 0,
+    ...(isNat(f.to) ? { fileTo: f.to } : {}),
   };
 }
 
 /** One pass: the new posts, then the links due a check. */
-export async function indexCommunity(d: CommunityDeps): Promise<{ posts: number; written: number; failed: number; checked: number }> {
+export async function indexCommunity(d: CommunityDeps): Promise<{ posts: number; written: number; failed: number; checked: number; due: DueLink[] }> {
   const R = loadRules();
   const ID = R.ids((h: string) => keccak256(h as `0x${string}`));
   const uids = [ID.update, ID.profile, ID.proposal, ID.vote];
@@ -342,7 +452,7 @@ export async function indexCommunity(d: CommunityDeps): Promise<{ posts: number;
     const at = numAt(rec, 11);
     if (firstLaunched < 0n || at < firstLaunched) firstLaunched = at;
   }
-  if (!count) return { posts: 0, written: 0, failed: 0, checked: 0 };
+  if (!count) return { posts: 0, written: 0, failed: 0, checked: 0, due: [] };
 
   const listBefore = parseList(await d.read(listPath(d.chainId)), d.chainId);
   const fromBlock = listBefore ? BigInt(listBefore.to) + 1n : await firstBlockAt(d.rpc, firstLaunched, to, toTs);
@@ -363,6 +473,9 @@ export async function indexCommunity(d: CommunityDeps): Promise<{ posts: number;
   const files = new Map<string, CommunityFile>();
   const dirty = new Set<string>();
   let posts = 0, failed = 0;
+  // A LAUNCH WHOSE NEW POSTS WERE NOT ALL READ: its file is not written this
+  // run, not even for a link check - it would say it is complete to `to`.
+  const unread = new Set<string>();
   const now = d.now();
   for (const [token, own] of byToken) {
     try {
@@ -425,19 +538,21 @@ export async function indexCommunity(d: CommunityDeps): Promise<{ posts: number;
       files.set(token, f);
     } catch (e) {
       failed++;
+      unread.add(token);
       d.log(`${token}: ${(e as Error).message}`);
     }
   }
 
   // THE LINKS DUE A CHECK, oldest due first, at most CHECKS_PER_RUN.
-  let checked = 0;
+  let checked = 0, slots = 0;
+  const pending: DueLink[] = [];
   const due = [...new Set([...files.keys(), ...Object.keys(launches)])]
-    .filter((t) => creators.has(t))
+    .filter((t) => creators.has(t) && !unread.has(t))
     .map((t) => ({ t, at: files.has(t) ? entryOf(R, files.get(t)!).nextCheck : launches[t].nextCheck, any: files.has(t) ? entryOf(R, files.get(t)!).links.some((k) => k !== 'note') : launches[t].links.some((k) => k !== 'note') }))
     .filter((x) => x.any && x.at <= now)
     .sort((a, b) => a.at - b.at);
   for (const { t } of due) {
-    if (checked >= CHECKS_PER_RUN) break;
+    if (slots >= CHECKS_PER_RUN) break;
     try {
       let f = files.get(t) ?? parseCommunity(await d.read(communityPath(d.chainId, t)), d.chainId, t);
       if (!f) continue;
@@ -446,11 +561,18 @@ export async function indexCommunity(d: CommunityDeps): Promise<{ posts: number;
       for (const [field, l] of Object.entries(profile)) {
         if (field === 'note') continue;
         const was = f.checks[l.uid];
-        if (was && was.at + RECHECK_AFTER > now) { checks[l.uid] = was; continue; }
-        if (checked >= CHECKS_PER_RUN) { if (was) checks[l.uid] = was; continue; }
+        if (was && nextCheckOf(was) > now) { checks[l.uid] = was; continue; }
+        if (slots >= CHECKS_PER_RUN) { if (was) checks[l.uid] = was; continue; }
+        slots++;
+        // NO OTHER SITE READ HERE: queued for the step that reads them.
+        if (d.checkLinks === false) {
+          if (was) checks[l.uid] = was;
+          pending.push({ token: t, uid: l.uid, field, value: l.value, proof: l.proof });
+          continue;
+        }
         const v = await verifyLink(d, l, t);
         checked++;
-        checks[l.uid] = { ok: v.ok, at: now, how: v.how };
+        checks[l.uid] = settle(was, v, now);
       }
       if (JSON.stringify(checks) !== JSON.stringify(f.checks)) {
         f = { ...f, checks };
@@ -465,8 +587,11 @@ export async function indexCommunity(d: CommunityDeps): Promise<{ posts: number;
 
   let written = 0;
   for (const t of dirty) {
-    const f = files.get(t);
-    if (!f) continue;
+    const f0 = files.get(t);
+    if (!f0) continue;
+    // THE BLOCK THIS FILE IS COMPLETE TO, in the file and in its list entry.
+    const f = { ...f0, to: Number(to) };
+    files.set(t, f);
     await d.write(communityPath(d.chainId, t), new Uint8Array(Buffer.from(JSON.stringify(f))), `community ${t} to ${to}`);
     launches[t] = entryOf(R, f);
     written++;
@@ -479,16 +604,57 @@ export async function indexCommunity(d: CommunityDeps): Promise<{ posts: number;
     const body: ListFile = { schema: LIST_SCHEMA, chainId: d.chainId, from: Number(startBlock), to: Number(cursor), generatedAt: { block: Number(to), timestamp: Number(toTs) }, launches };
     await d.write(listPath(d.chainId), new Uint8Array(Buffer.from(JSON.stringify(body))), `communities to ${cursor}`);
   }
-  return { posts, written, failed, checked };
+  return { posts, written, failed, checked, due: pending };
+}
+
+/** THE CHECKS' RESULTS, RECORDED (`--record`): into each launch's file and
+ *  its list entry, for the links still in force - no endpoint and no other
+ *  site read here. A file keeps its `to` (only its checks change), so the
+ *  list's entry still names it. */
+export async function recordChecks(d: Pick<CommunityDeps, 'chainId' | 'read' | 'write' | 'log' | 'now'>, due: DueLink[], results: Record<string, LinkResult>): Promise<{ written: number }> {
+  const R = loadRules();
+  const now = d.now();
+  const list = parseList(await d.read(listPath(d.chainId)), d.chainId);
+  if (!list) return { written: 0 };
+  let written = 0;
+  for (const t of [...new Set(due.map((x) => x.token))]) {
+    const f = parseCommunity(await d.read(communityPath(d.chainId, t)), d.chainId, t);
+    if (!f) continue;
+    const inForce = new Set(Object.values(R.profileOf(f.links) as Record<string, Link>).map((l) => l.uid));
+    const checks = { ...f.checks };
+    for (const x of due.filter((y) => y.token === t)) {
+      const v = results[x.uid];
+      if (!v || !inForce.has(x.uid) || !['found', 'absent', 'unread'].includes(v.state)) continue;
+      checks[x.uid] = settle(f.checks[x.uid], { ok: v.state === 'found', state: v.state, how: String(v.how || '').slice(0, 80) }, now);
+    }
+    if (JSON.stringify(checks) === JSON.stringify(f.checks)) continue;
+    const next = { ...f, checks };
+    await d.write(communityPath(d.chainId, t), new Uint8Array(Buffer.from(JSON.stringify(next))), `community ${t} checks`);
+    list.launches[t] = entryOf(R, next);
+    written++;
+  }
+  if (written) await d.write(listPath(d.chainId), new Uint8Array(Buffer.from(JSON.stringify(list))), `communities checks`);
+  return { written };
 }
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
+  // THE STEP THAT READS OTHER SITES: the due links in, their results out -
+  // run with no secret in its environment (history-index.yml).
+  // A STEP BEFORE THAT WROTE NOTHING (it failed, or had nothing due): nothing to do.
+  const given = (p: string | undefined) => !!p && existsSync(p);
+  if (argv[0] === '--check') {
+    if (!given(argv[1])) { console.log(JSON.stringify({ mode: 'community-check', checked: 0 })); return; }
+    const due = JSON.parse(readFileSync(argv[1], 'utf8')) as DueLink[];
+    const results = await checkLinks({ fetch: pinnedFetch(), lookup: async (host) => (await dnsLookup(host, { all: true })).map((x) => x.address) }, due);
+    writeFileSync(argv[2], JSON.stringify(results));
+    console.log(JSON.stringify({ mode: 'community-check', checked: Object.keys(results).length }));
+    return;
+  }
+  const posts = argv[0] === '--posts' ? argv[1] : '';
+  const record = argv[0] === '--record' ? argv : null;
   const dry = argv[0] === '--dry' ? argv[1] : '';
   const cfg = loadOpsConfig(process.env.CURB_SHARER_CONFIG || 'deploy/sharer.json');
-  const urls = readRpcUrls('rpc_urls');
-  if (!urls.length) throw new Error('no RPC: set the rpc_urls secret');
-  const rpc = httpRpc(urls[0].reveal(), { label: 'a' });
   const chainId = Number(cfg.sharing.chainId);
   if (!cfg.registry) throw new Error('the config names no registry');
   let read: CommunityDeps['read'];
@@ -512,14 +678,30 @@ async function main(): Promise<void> {
       await repo.upsert(path, bytes, message);
     };
   }
+  // THE RESULTS RECORDED: the data repo only - no endpoint, no other site.
+  if (record) {
+    if (!given(record[1]) || !given(record[2])) { console.log(JSON.stringify({ mode: 'community-record', written: 0 })); return; }
+    const due = JSON.parse(readFileSync(record[1], 'utf8')) as DueLink[];
+    const results = JSON.parse(readFileSync(record[2], 'utf8')) as Record<string, LinkResult>;
+    const w = await recordChecks({ chainId, read, write, log: (l) => console.log(l), now: () => Math.floor(Date.now() / 1000) }, due, results);
+    console.log(JSON.stringify({ mode: 'community-record', ...w }));
+    return;
+  }
+  const urls = readRpcUrls('rpc_urls');
+  if (!urls.length) throw new Error('no RPC: set the rpc_urls secret');
+  const rpc = httpRpc(urls[0].reveal(), { label: 'a' });
   const r = await indexCommunity({
     rpc, chainId, registry: cfg.registry, read, write,
     log: (l) => console.log(l),
     now: () => Math.floor(Date.now() / 1000),
-    fetch: globalThis.fetch,
+    // WITH --posts NO OTHER SITE IS READ in this step, which holds the
+    // endpoint and the data repo's token: the due links go to a file.
+    checkLinks: !posts,
+    fetch: pinnedFetch(),
     lookup: async (host) => (await dnsLookup(host, { all: true })).map((x) => x.address),
   });
-  console.log(JSON.stringify({ mode: 'community', ...r }));
+  if (posts) writeFileSync(posts, JSON.stringify(r.due));
+  console.log(JSON.stringify({ mode: 'community', ...r, due: r.due.length }));
   if (r.failed) process.exitCode = 1;
 }
 

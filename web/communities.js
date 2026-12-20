@@ -68,7 +68,10 @@
     if (open) bits.push(el("span", { class: "cmChip open", text: "Poll open" }));
     else if (e.proposals > 0) bits.push(el("span", { class: "cmChip", text: e.proposals + (e.proposals === 1 ? " poll" : " polls") }));
     const verified = Array.isArray(e.verified) ? e.verified.filter((f) => f !== "note") : [];
-    if (verified.length) bits.push(el("span", { class: "cmChip ok", text: "Verified " + verified.map((f) => ({ x: "X", telegram: "Telegram", website: "website" }[f] || f)).join(" · ") }));
+    // WHICH OF ITS LINKS SHOWED THE TOKEN'S ADDRESS when Curb last read them -
+    // not who runs them (Codex, final review, risk C).
+    if (verified.length) bits.push(el("span", { class: "cmChip ok", title: "The linked X post, Telegram channel or website showed this token's address when Curb last read it. That does not prove who runs it.",
+      text: verified.map((f) => ({ x: "X", telegram: "Telegram", website: "Website" }[f] || f)).join(" · ") + " links back" }));
     if (e.last > 0) bits.push(el("span", { class: "cmChip", text: "updated " + ago(Math.max(0, now - e.last)) }));
     const sym = x.symbol || x.token.slice(0, 6);
     const a = el("a", { class: "cmCard", href: window.CurbBar.withConfig("token/" + x.token) + "#community" }, [

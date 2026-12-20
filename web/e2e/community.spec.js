@@ -9,7 +9,11 @@
 //   who may post        the creator's posts shown, a stranger's never
 //   a poll's count      each voter's last vote, weighed by balanceOf at the
 //                       block before the poll - read here at that block
-//   Verified            only for a link the chain bears out, whatever the index says
+//   Links back          only for a link the chain bears out, whatever the index says;
+//                       a check that could not read the other side says so, with when
+//   what is not read    a vote not read makes a partial count, said as one
+//   a poll's end        checked against the chain's time before a vote is sent; a
+//                       vote is said counted only once the count read again has it
 //   the sections        an empty one hidden; each its own address
 const { test, expect } = require("@playwright/test");
 const fs = require("node:fs");
@@ -130,7 +134,7 @@ async function siteConfig(lens, id) {
 }
 /// A PAGE, with a wallet for `who` (none when null), the site's config when
 /// `config`, and the index's files from `files` (path -> JSON; else 404).
-async function openPage(browser, url, { who = null, config = null, files = {}, viewport = { width: 1280, height: 1000 } } = {}) {
+async function openPage(browser, url, { who = null, config = null, files = {}, viewport = { width: 1280, height: 1000 }, before = null } = {}) {
   const p = await browser.newPage({ viewport });
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
@@ -145,6 +149,7 @@ async function openPage(browser, url, { who = null, config = null, files = {}, v
     const body = files[new URL(r.request().url()).pathname];
     return body ? r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }) : r.fulfill({ status: 404, body: "" });
   });
+  if (before) await before(p);
   await p.goto(url);
   return p;
 }
@@ -267,7 +272,7 @@ test("a poll counts each holder's last vote at its snapshot balance, a vote with
   const poll = p.locator("#tvProposals .cmPoll");
   await expect(poll.locator(".cmYou")).toContainText("at the snapshot: your vote weighs that much", { timeout: 60_000 });
   await poll.locator('.cmChoice[data-choice="0"] .cmVote').click();
-  await expect(p.locator("#tvProposals .cmMsg")).toHaveText("Voted. It counts from now.", { timeout: 60_000 });
+  await expect(p.locator("#tvProposals .cmMsg")).toHaveText("Voted. Your vote is in the count.", { timeout: 60_000 });
   await p.close();
   // HOLDER TWO VOTES "KEEP", THEN CHANGES TO "BURN"; A WALLET THAT HELD NOTHING VOTES "KEEP".
   await attest(F.h2, "vote", F.a.token, [1], F.poll.uid);
@@ -325,6 +330,97 @@ test("a poll counts each holder's last vote at its snapshot balance, a vote with
   await s.close();
 });
 
+// A VOTE NOT READ MAKES A PARTIAL COUNT (Codex, final review 03): the poll's
+// card says so and shows no result as final. Without multicall.js, so that
+// each EAS read is its own entry in a JSON-RPC batch, and the one for holder
+// two's last vote answers an error - again when the page asks again.
+test("a vote the page could not read makes the poll a partial count, said as one", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const votes = (await postsOf(F.a.token)).filter((x) => x.kind === "vote" && x.attester === F.h2);
+  const last = votes[votes.length - 1];
+  const getAtt = sel("getAttestation(bytes32)") + last.uid.slice(2);
+  const hit = (q) => q && q.method === "eth_call" && q.params && q.params[0] && String(q.params[0].data || "").toLowerCase() === getAtt;
+  const p = await openPage(browser, tokenUrl(F.a.token, "#proposals"), {
+    before: async (page) => {
+      await page.route(/\/multicall\.js(\?.*)?$/, (r) => r.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: "/* nothing gathered */" }));
+      await page.route((u) => u.href.replace(/\/$/, "") === STATE.rpc.replace(/\/$/, ""), async (route) => {
+        let body;
+        try { body = JSON.parse(route.request().postData() || "null"); } catch { return route.continue(); }
+        const list = Array.isArray(body) ? body : [body];
+        if (!list.some(hit)) return route.continue();
+        const got = await (await route.fetch()).json();
+        const out = (Array.isArray(got) ? got : [got]).map((x) => (hit(list.find((y) => y && y.id === x.id)) ? { jsonrpc: "2.0", id: x.id, error: { code: -32000, message: "header not found" } } : x));
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Array.isArray(got) ? out : out[0]) });
+      });
+    },
+  });
+  const card = p.locator('#tvProposals .cmPoll[data-uid="' + F.poll.uid + '"]');
+  await expect(card).toHaveAttribute("data-partial", "true", { timeout: 60_000 });
+  await expect(card.locator('[data-k="partial"]')).toHaveText("Partial count, not the result: some votes could not be read just now. Reload to count it again.");
+  await expect(card.locator(".cmMeta")).toContainText("partial count");
+  await expect(p.locator('#tvProposals [data-k="unread"]')).toContainText("Not read just now: a vote.");
+  expect(p.errors).toEqual([]);
+  await p.close();
+  // READ AGAIN WITH EVERYTHING ANSWERING: the whole count.
+  const q = await openPage(browser, tokenUrl(F.a.token, "#proposals"));
+  await expect(q.locator('#tvProposals .cmPoll[data-uid="' + F.poll.uid + '"]')).toHaveAttribute("data-partial", "false", { timeout: 60_000 });
+  await expect(q.locator('#tvProposals [data-k="partial"]')).toHaveCount(0);
+  await q.close();
+});
+
+// A POLL'S END IN A TAB LEFT OPEN (Codex, final review, risk A): the chain's
+// time is read just before a vote is sent - past the end, none is sent - and a
+// vote is said counted only once the count read again has it: one mined after
+// the end is said not to count. Each part on a snapshot of the chain, undone.
+test("a vote is checked against the chain's time before it is sent, and said counted only once read back", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const votesOf = async (uid) => (await postsOf(F.a.token)).filter((x) => x.kind === "vote").length + (uid ? 0 : 0);
+  let snap = await rpcRaw("evm_snapshot", []);
+  try {
+    // A POLL THAT ENDS IN JUST OVER AN HOUR, the shortest a poll may run.
+    const head = parseInt((await rpcRaw("eth_getBlockByNumber", ["latest", false])).timestamp, 16);
+    const ends = head + 3600 + 60;
+    const poll = await attest(F.creator, "proposal", F.a.token, ["Ends soon?", ["Yes", "No"], ends]);
+    const p = await openPage(browser, tokenUrl(F.a.token, "#proposals"), { who: F.h1 });
+    await connected(p, F.h1);
+    const card = p.locator('#tvProposals .cmPoll[data-uid="' + poll.uid + '"]');
+    await expect(card.locator(".cmYou")).toContainText("your vote weighs that much", { timeout: 60_000 });
+    // THE CHAIN PASSES THE END; THE TAB IS NOT RELOADED.
+    await rpcRaw("evm_increaseTime", ["0x" + (3600 + 300).toString(16)]);
+    await rpcRaw("evm_mine", []);
+    const before = await votesOf();
+    await card.locator('.cmChoice[data-choice="0"] .cmVote').click();
+    await expect(p.locator('#tvProposals [data-k="said"]')).toContainText("This poll ended", { timeout: 60_000 });
+    await expect(p.locator('#tvProposals [data-k="said"]')).toContainText("so none was sent");
+    expect(await votesOf(), "no vote was sent").toBe(before);
+    await expect(p.locator('#tvProposals .cmPoll[data-uid="' + poll.uid + '"]')).toHaveAttribute("data-open", "false");
+    expect(p.errors).toEqual([]);
+    await p.close();
+  } finally {
+    expect(await rpcRaw("evm_revert", [snap]), "the snapshot was not reverted").toBe(true);
+  }
+  snap = await rpcRaw("evm_snapshot", []);
+  try {
+    // THE VOTE IS MINED AFTER THE END: the latest block is before it, so the
+    // check passes - and the count, read again, does not have the vote.
+    const head = parseInt((await rpcRaw("eth_getBlockByNumber", ["latest", false])).timestamp, 16);
+    const ends = head + 3600 + 60;
+    const poll = await attest(F.creator, "proposal", F.a.token, ["Mined late?", ["Yes", "No"], ends]);
+    const p = await openPage(browser, tokenUrl(F.a.token, "#proposals"), { who: F.h1 });
+    await connected(p, F.h1);
+    const card = p.locator('#tvProposals .cmPoll[data-uid="' + poll.uid + '"]');
+    await expect(card.locator(".cmYou")).toContainText("your vote weighs that much", { timeout: 60_000 });
+    await rpcRaw("evm_setNextBlockTimestamp", ["0x" + (ends + 5).toString(16)]);
+    await card.locator('.cmChoice[data-choice="1"] .cmVote').click();
+    await expect(p.locator('#tvProposals [data-k="said"]')).toHaveText("Your vote was mined after the poll ended, so it does not count. It stays on chain.", { timeout: 90_000 });
+    await expect(p.locator('#tvProposals .cmPoll[data-uid="' + poll.uid + '"]')).toHaveAttribute("data-voters", "0");
+    expect(p.errors).toEqual([]);
+    await p.close();
+  } finally {
+    expect(await rpcRaw("evm_revert", [snap]), "the snapshot was not reverted").toBe(true);
+  }
+});
+
 // -------------------------------------------------------------- the index
 test("the index lists posts and says which links it verified; the page keeps only what the chain bears out", async ({ browser }) => {
   test.setTimeout(180_000);
@@ -342,19 +438,23 @@ test("the index lists posts and says which links it verified; the page keeps onl
     links: [{ ...base(xLink), by: F.creator, field: "x", value: "https://x.com/curbcommunity", proof: "" },
       { ...base(F.forgedLink), by: F.creator, field: "x", value: "https://x.com/scam", proof: "" },
       { ...base(site), by: F.creator, field: "website", value: "https://example.com", proof: "" }],
-    checks: { [xLink.uid]: { ok: true, at: 1, how: "post" }, [F.forgedLink.uid]: { ok: true, at: 1, how: "post" },
-      [site.uid]: { ok: false, at: 1, how: "fetch" } },
+    checks: { [xLink.uid]: { ok: true, at: 1_780_000_000, how: "post", state: "found" }, [F.forgedLink.uid]: { ok: true, at: 1, how: "post" },
+      [site.uid]: { ok: false, at: 1_780_000_000, how: "the page does not name the token", state: "absent" } },
     proposals: [],
   };
   const list = { schema: "curb.communities/1", chainId: F.id, from: F.from, to: head, generatedAt: { block: head, timestamp: 1 }, launches: {} };
   const files = { ["/sharing/" + F.id + "/communities.json"]: list, ["/sharing/" + F.id + "/community/" + F.a.token + ".json"]: file };
   const p = await openPage(browser, "/token/" + F.a.token, { config: F.config, files });
   await expect(p.locator("#tvSections [data-sec='community']")).toBeVisible({ timeout: 90_000 });
-  // VERIFIED: the creator's X link, as the index checked it.
-  await expect(p.locator('#tvCommunity .cmLinkRow[data-field="x"] .cmBadge')).toHaveText("Verified");
+  // LINKS BACK: the creator's X link, as the index checked it - with the day,
+  // and never as a claim about who runs it.
+  await expect(p.locator('#tvCommunity .cmLinkRow[data-field="x"] .cmBadge')).toHaveText("Links back");
   await expect(p.locator('#tvCommunity .cmLinkRow[data-field="x"]')).toHaveAttribute("data-verified", "true");
-  // CHECKED AND NOT FOUND: shown, never as verified.
-  await expect(p.locator('#tvCommunity .cmLinkRow[data-field="website"] .cmBadge')).toHaveText("Not verified");
+  await expect(p.locator('#tvCommunity .cmLinkRow[data-field="x"] .cmChecked')).toHaveText("checked 28 May");
+  await expect(p.locator('#tvCommunity .cmLinkRow[data-field="x"] .cmBadge')).toHaveAttribute("title", /does not prove who runs it/);
+  await expect(p.locator("#tvCommunity")).not.toContainText("Verified");
+  // CHECKED AND NOT FOUND: shown, never as linking back.
+  await expect(p.locator('#tvCommunity .cmLinkRow[data-field="website"] .cmBadge')).toHaveText("No link back");
   await expect(p.locator('#tvCommunity .cmLinkRow[data-field="website"]')).toHaveAttribute("data-verified", "false");
   await expect(p.locator("#tvCommunity")).not.toContainText("scam");
   // THE UPDATES: the creator's one, read from EAS - not the index's text.
@@ -406,7 +506,7 @@ test("the Communities page lists the launches with posts, and the menu shows it 
   const card = p.locator("#cmList li").first();
   await expect(card).toHaveAttribute("data-token", F.a.token);
   await expect(card.locator(".cmCardTop b")).toHaveText("$CALPHA");
-  await expect(card.locator(".cmChip")).toHaveText(["1 update", "Poll open", "Verified X", "updated 2 h ago"]);
+  await expect(card.locator(".cmChip")).toHaveText(["1 update", "Poll open", "X links back", "updated 2 h ago"]);
   expect(new URL(await card.locator("a").getAttribute("href"), "http://x").pathname).toBe("/token/" + F.a.token);
   expect(new URL(await card.locator("a").getAttribute("href"), "http://x").hash).toBe("#community");
   await p.click('#cmFilter [data-f="polls"]');

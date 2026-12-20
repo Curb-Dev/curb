@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeAbiParameters, keccak256, parseAbiParameters, toFunctionSelector } from 'viem';
-import { indexCommunity, loadRules, parseCommunity, publicAddress, fetchText, communityPath, listPath, LIST_SCHEMA, SCHEMA, CHECKS_PER_RUN, RECHECK_AFTER, type CommunityFile, type ListFile } from '../scripts/index-community.ts';
+import { indexCommunity, loadRules, parseCommunity, publicAddress, fetchText, communityPath, listPath, LIST_SCHEMA, SCHEMA, CHECKS_PER_RUN, RECHECK_AFTER, RETRY_UNREAD, settle, nextCheckOf, verifyLink, checkLinks, recordChecks, pinnedFetch, publicLookupWith, type CommunityFile, type ListFile } from '../scripts/index-community.ts';
 import type { Rpc } from '../src/chain/rpc.ts';
 
 const R = loadRules();
@@ -237,7 +237,10 @@ test('the index keeps what the rules accept, weighs each vote at the snapshot, a
   const list = st.json<ListFile>(listPath(8453));
   assert.equal(list.schema, LIST_SCHEMA);
   assert.equal(list.to, 300);
-  assert.deepEqual(list.launches[TOKEN], { updates: 1, last: 1000, proposals: 1, ends: 1100 + 86400, links: ['telegram', 'website', 'x'], verified: ['website', 'x'], nextCheck: 5000 + RECHECK_AFTER });
+  assert.deepEqual(list.launches[TOKEN], { updates: 1, last: 1000, proposals: 1, ends: 1100 + 86400, links: ['telegram', 'website', 'x'], verified: ['website', 'x'], nextCheck: 5000 + RECHECK_AFTER, fileTo: 300 })
+  // THE FILE SAYS THE BLOCK IT IS COMPLETE TO, AND THE LIST'S ENTRY NAMES IT
+  // (Codex, final review 04): a cached copy older than the list's is told apart.
+  assert.equal(f.to, 300);;
   assert.equal(list.launches[OTHER], undefined, 'a launch with no post is not listed');
 
   // NOTHING NEW, NOTHING DUE: nothing written.
@@ -263,6 +266,7 @@ test('a run that cannot weigh a vote keeps its cursor, and the next adds nothing
   const st = store();
   const failing = await indexCommunity({ rpc: chain({ safe: 300, atts, failBalance: true }).rpc, chainId: 8453, registry: REGISTRY, read: st.read, write: st.write, log: () => {}, now: () => 0, ...web({}) });
   assert.equal(failing.failed, 1);
+  assert.equal(st.files.has(communityPath(8453, TOKEN)), false, 'a launch not wholly read is not written - it would claim the run\'s block');
   const cursor = st.json<ListFile>(listPath(8453)).to;
   assert.ok(cursor < 100, 'the cursor stays before the window');
   await indexCommunity({ rpc: chain({ safe: 300, atts, balances: BALANCES }).rpc, chainId: 8453, registry: REGISTRY, read: st.read, write: st.write, log: () => {}, now: () => 0, ...web({}) });
@@ -301,4 +305,70 @@ test('a file that is not this launch\'s is not read back, and a public host is o
   const big = web({ 'https://a.example/': { body: 'x'.repeat(2_000_001) } });
   assert.equal(await fetchText(big, 'https://a.example/'), null, 'a page over the limit');
   assert.equal(CHECKS_PER_RUN, 25);
+});
+
+// ------------------------------------------------- what a check found (risk C)
+// THREE THINGS, NOT TWO (Codex, final review, risk C): the other side read and
+// naming the token, read and not naming it, or not read. A try that could not
+// read it is no evidence: an earlier result stands, and it is tried again
+// within the hour - not taken as a week's "does not name it".
+test('a check that could not read the other side changes no earlier result and is tried again within the hour', async () => {
+  const found = settle(undefined, { ok: true, state: 'found', how: 'post' }, 1000);
+  assert.deepEqual(found, { ok: true, at: 1000, how: 'post', state: 'found' });
+  assert.equal(nextCheckOf(found), 1000 + RECHECK_AFTER);
+  const after = settle(found, { ok: false, state: 'unread', how: 'the post could not be read' }, 2000);
+  assert.deepEqual([after.ok, after.state, after.at, after.tried], [true, 'found', 1000, 2000], 'the earlier result stands');
+  assert.equal(nextCheckOf(after), 2000 + RETRY_UNREAD);
+  const first = settle(undefined, { ok: false, state: 'unread', how: 'the page could not be read' }, 3000);
+  assert.deepEqual([first.ok, first.state], [false, 'unread']);
+  assert.equal(nextCheckOf(first), 3000 + RETRY_UNREAD, 'not a week later');
+  const site = { field: 'website', value: 'https://a.example/', proof: '' };
+  assert.equal((await verifyLink(web({}), site, TOKEN)).state, 'unread', 'a page that did not answer');
+  assert.equal((await verifyLink(web({ 'https://a.example/': { body: 'nothing about it' } }), site, TOKEN)).state, 'absent');
+  assert.equal((await verifyLink(web({ 'https://a.example/': { body: 'CA ' + TOKEN } }), site, TOKEN)).state, 'found');
+  const tg = { field: 'telegram', value: 'https://t.me/curb_chat', proof: '' };
+  assert.equal((await verifyLink(web({}), tg, TOKEN)).state, 'unread');
+  assert.equal((await verifyLink(web({ 'https://t.me/curb_chat': { body: '<meta property="og:description" content="Chat.">' } }), tg, TOKEN)).state, 'absent');
+});
+
+// -------------------------------------------- reading strangers' sites (risk B)
+// THE CONNECTION ITSELF GOES ONLY TO A PUBLIC ADDRESS (Codex, final review,
+// risk B): a host that resolves to a public address for the check before, and
+// to a private one when the connection is made, is refused - no socket opens.
+test('a host that answers a private address when the connection is made is refused, whatever the check before said', async () => {
+  const asked: string[] = [];
+  const f = pinnedFetch(publicLookupWith((host, _o, cb) => { asked.push(host); cb(null, [{ address: '10.0.0.5', family: 4 }]); }));
+  await assert.rejects(f('https://evil.example/'), /not a public address/);
+  assert.equal(await fetchText({ fetch: f, lookup: async () => ['93.184.216.34'] }, 'https://evil.example/'), null, 'rebound between the check and the connection');
+  assert.deepEqual(asked, ['evil.example', 'evil.example']);
+  await assert.rejects(f('http://plain.example/'), /https only/);
+});
+
+// THE STEP WITH THE ENDPOINT AND THE DATA REPO'S TOKEN READS NO OTHER SITE:
+// the links due go out to the step that does, which holds no secret, and its
+// results come back to be recorded - each file keeping its `to`.
+test('the links are checked outside the step that holds the secrets, and recorded after', async () => {
+  const s = scenario();
+  const atts = [s.update, s.x, s.tg, s.site, s.poll, s.va];
+  const st = store();
+  const r = await indexCommunity({ rpc: chain({ safe: 300, atts, balances: BALANCES }).rpc, chainId: 8453, registry: REGISTRY, read: st.read, write: st.write, log: () => {}, now: () => 5000,
+    checkLinks: false, fetch: (async () => { throw new Error('no other site is read in this step'); }) as unknown as typeof fetch, lookup: async () => { throw new Error('nor looked up'); } });
+  assert.equal(r.failed, 0);
+  assert.equal(r.checked, 0);
+  assert.deepEqual(r.due.map((x) => x.field).sort(), ['telegram', 'website', 'x']);
+  const before = st.json<CommunityFile>(communityPath(8453, TOKEN));
+  assert.deepEqual(before.checks, {}, 'nothing checked yet');
+  const results = await checkLinks(TOKEN_WEB, JSON.parse(JSON.stringify(r.due)));
+  const w = await recordChecks({ chainId: 8453, read: st.read, write: st.write, log: () => {}, now: () => 5000 }, r.due, results);
+  assert.equal(w.written, 1);
+  const f = st.json<CommunityFile>(communityPath(8453, TOKEN));
+  assert.deepEqual([f.checks[s.x.uid].state, f.checks[s.tg.uid].state, f.checks[s.site.uid].state], ['found', 'absent', 'found']);
+  assert.equal(f.to, before.to, 'the file keeps its block');
+  const list = st.json<ListFile>(listPath(8453));
+  assert.deepEqual(list.launches[TOKEN].verified, ['website', 'x']);
+  assert.equal(list.launches[TOKEN].fileTo, f.to, 'and the list still names it');
+  // A RESULT FOR A LINK NO LONGER IN FORCE, OR NOT ONE OF THE THREE STATES: not recorded.
+  const odd = await recordChecks({ chainId: 8453, read: st.read, write: st.write, log: () => {}, now: () => 6000 }, r.due,
+    { [s.x.uid]: { ok: true, state: 'maybe' as never, how: 'x' }, ['0x' + 'ab'.repeat(32)]: { ok: true, state: 'found', how: 'x' } });
+  assert.equal(odd.written, 0);
 });

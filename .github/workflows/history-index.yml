@@ -92,10 +92,11 @@ jobs:
       # The launches' community posts (scripts/index-community.ts, Sprint 4):
       # the creators' updates, links and polls and the holders' votes, as EAS
       # attestations on Base, to sharing/<chain>/communities.json and
-      # sharing/<chain>/community/<token>.json; and whether each link's other
-      # side (an X post, a Telegram channel, a website) names the token. The
-      # site reads every post again from the chain, so a failure here only
-      # makes its pages read more of the chain. Never turns the run red.
+      # sharing/<chain>/community/<token>.json. The site reads every post again
+      # from the chain, so a failure here only makes its pages read more of the
+      # chain. Never turns the run red. No other site is read in this step,
+      # which holds the endpoint and the data repo's token: the links due a
+      # check go to a file for the next step.
       - name: Index the launches' community posts
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -103,7 +104,27 @@ jobs:
         env:
           CURB_SHARER_RPC_URLS: ${{ secrets.SHARING_RPC_URLS }}
           CURB_SHARER_DATA_REPO_TOKEN: ${{ secrets.SHARING_DATA_REPO_TOKEN }}
-        run: node scripts/index-community.ts
+        run: node scripts/index-community.ts --posts "$RUNNER_TEMP/community-due.json"
+
+      # Whether each link's other side (an X post, a Telegram channel, a
+      # website) names the token. The only step that reads strangers' sites,
+      # so it holds no secret at all (Codex, final review, risk B): each
+      # connection is made only to a public address, checked as it connects.
+      - name: Check the community links
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: node scripts/index-community.ts --check "$RUNNER_TEMP/community-due.json" "$RUNNER_TEMP/community-checks.json"
+
+      # The checks' results into the files: the data repo's token only - no
+      # endpoint, and no other site read.
+      - name: Record the community link checks
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          CURB_SHARER_DATA_REPO_TOKEN: ${{ secrets.SHARING_DATA_REPO_TOKEN }}
+        run: node scripts/index-community.ts --record "$RUNNER_TEMP/community-due.json" "$RUNNER_TEMP/community-checks.json"
 
       # Public product announcements have their own bot and destination.
       # A Telegram/RPC/state failure is reported on this step but must never

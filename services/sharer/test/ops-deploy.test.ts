@@ -166,10 +166,18 @@ test("history-index.yml: the community index runs after the launches for agents 
   const at = steps.findIndex((s) => /^name: Index the launches' community posts\n/.test(s));
   assert.ok(at > 0, 'the step is there');
   assert.match(steps[at - 1], /^name: Index the launches for agents\n/, 'after the launches for agents');
-  assert.match(steps[at + 1], /^name: Announce public product events\n/, 'before the announcer');
   assert.match(steps[at], /^name: Index the launches' community posts\n\s+if: \$\{\{ !cancelled\(\) \}\}\n\s+continue-on-error: true\n\s+timeout-minutes: 8\n/);
-  assert.match(steps[at], /\n\s+run: node scripts\/index-community\.ts\n/);
+  assert.match(steps[at], /\n\s+run: node scripts\/index-community\.ts --posts "\$RUNNER_TEMP\/community-due\.json"\n/, 'no other site read in the step with the secrets');
   assert.ok(!/_KEY\b|secrets\.(?!SHARING_RPC_URLS|SHARING_DATA_REPO_TOKEN)\w+/.test(steps[at]), 'no other secret, no key');
+  // THE STEP THAT READS STRANGERS' SITES HOLDS NO SECRET (Codex, final review, risk B).
+  assert.match(steps[at + 1], /^name: Check the community links\n\s+if: \$\{\{ !cancelled\(\) \}\}\n\s+continue-on-error: true\n/);
+  assert.match(steps[at + 1], /\n\s+run: node scripts\/index-community\.ts --check "\$RUNNER_TEMP\/community-due\.json" "\$RUNNER_TEMP\/community-checks\.json"\n/);
+  assert.ok(!/secrets\.|env:|_KEY|TOKEN|github\.token/.test(steps[at + 1]), 'no secret, no environment, no token');
+  // THE RESULTS ARE RECORDED WITH THE DATA REPO'S TOKEN ONLY - no endpoint.
+  assert.match(steps[at + 2], /^name: Record the community link checks\n\s+if: \$\{\{ !cancelled\(\) \}\}\n\s+continue-on-error: true\n/);
+  assert.match(steps[at + 2], /\n\s+run: node scripts\/index-community\.ts --record "\$RUNNER_TEMP\/community-due\.json" "\$RUNNER_TEMP\/community-checks\.json"\n/);
+  assert.ok(!/secrets\.(?!SHARING_DATA_REPO_TOKEN)\w+|_KEY/.test(steps[at + 2]), 'the data repo token only');
+  assert.match(steps[at + 3], /^name: Announce public product events\n/, 'before the announcer');
 });
 
 test('history-index.yml: each run asks for the next after the index, passed or failed, with only the right to start a workflow', () => {

@@ -214,13 +214,15 @@ A section with nothing in it is hidden, and each has its own address (`/token/0x
   (EAS), which every OP Stack chain carries at `0x4200000000000000000000000000000000000021`. There is no
   server, no sign-in and no account. A post costs a small network fee. It cannot be edited or deleted; a new post
   follows the old one.
-- **Verified links.** A link reads **Verified** when the other side also names the token's address:
+- **Links that link back.** A link reads **Links back** when the other side also shows the token's address:
   - **X:** a post by that same account, whose link you give with the account.
   - **Telegram:** the channel's description, or a post in the channel that you link.
   - **Website:** the page itself, or `https://your.site/.well-known/curb.txt`.
 
-  Curb's index checks a link within the hour of seeing it, then again every week. A link it has not checked, or
-  whose other side does not name the token, shows without the badge.
+  Curb's index checks a link within the hour of seeing it, then again every week, and shows the date of the last
+  check beside the badge. Read and not showing the address, a link reads **No link back**; when the other side
+  could not be read, it reads **Not checked** and is tried again within the hour - an earlier result stands until
+  a read says otherwise. The badge says what the other side showed, not who runs it.
 - **Polls.**
   - Polls are non-binding: the result changes nothing on chain.
   - A vote is the holder's own transaction. It weighs the holder's balance at the block before the poll was posted,

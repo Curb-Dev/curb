@@ -9,9 +9,10 @@
 // rules accept for the creator the lens names now, reads the chain itself for
 // any posted after the index's last block, and counts every poll again from
 // the voters' balances at its snapshot. The one thing taken from the index is
-// a link's "Verified": that the linked X post, Telegram channel or website
-// names the token - which a page could only find out by asking those sites,
-// telling them who is looking.
+// a link's check: whether the linked X post, Telegram channel or website named
+// the token when Curb last read it - which a page could only find out by
+// asking those sites, telling them who is looking. It says the other side
+// named the token, not who runs it (Codex, final review, risk C).
 //
 // CHAT STAYS ON THE PROJECT'S OWN CHANNELS (decision K1): the page shows the
 // creator's links and announcements, never a chat of its own.
@@ -106,23 +107,51 @@
     ]);
     const listOk = !!(list && list.schema === "curb.communities/1" && list.chainId === chainId && Number.isSafeInteger(list.to) && list.to <= head.number);
     const fileOk = listOk && !!(file && file.schema === "curb.community/1" && file.chainId === chainId && file.token === token);
+    // THE LIST'S ENTRY FOR THIS LAUNCH names the file it was made from
+    // (fileTo). The list and the file are fetched apart, and either may be an
+    // older copy (Codex, final review 04): a file missing, or older than the
+    // entry, is not all of the launch's posts up to the list's block.
+    const entry = listOk && list.launches && typeof list.launches === "object" && Object.prototype.hasOwnProperty.call(list.launches, token) ? list.launches[token] : null;
+    const fileTo = fileOk && Number.isSafeInteger(file.to) ? file.to : null;
+    const named = entry && Number.isSafeInteger(entry.fileTo) ? entry.fileTo : null;
+    /// The block up to which the index has every post of this launch, or null.
+    let indexTo = null, stale = false;
+    if (listOk) {
+      // NO ENTRY: no post up to the list's block (a file is a newer copy).
+      if (!entry) indexTo = list.to;
+      // THE FILE THE ENTRY NAMES, OR A NEWER ONE.
+      else if (fileTo !== null && named !== null && fileTo >= named) indexTo = list.to;
+      // AN OLDER COPY: complete up to its own block.
+      else if (fileTo !== null) { indexTo = Math.min(fileTo, list.to); stale = true; }
+      // NO FILE, OR ONE THAT DOES NOT SAY ITS BLOCK: read from the launch.
+      else stale = true;
+    }
     // FROM THE INDEX: which posts there are, and where (its order only).
     const cands = new Map();
-    const add = (kind, x) => {
+    const add = (kind, x, poll) => {
       if (!x || !/^0x[0-9a-f]{64}$/.test(lc(x.uid)) || cands.has(lc(x.uid))) return;
-      cands.set(lc(x.uid), { kind, uid: lc(x.uid), tx: lc(x.tx), block: Number(x.block) || 0, index: Number(x.index) || 0, indexed: true });
+      cands.set(lc(x.uid), { kind, uid: lc(x.uid), tx: lc(x.tx), block: Number(x.block) || 0, index: Number(x.index) || 0, indexed: true, poll: poll || "" });
     };
     if (fileOk) {
       for (const p of file.posts || []) add("update", p);
       for (const l of file.links || []) add("profile", l);
       for (const p of file.proposals || []) {
         add("proposal", p);
-        for (const v of p.votes || []) add("vote", v);
+        for (const v of p.votes || []) add("vote", v, lc(p.uid));
       }
     }
-    // AND THE CHAIN AFTER IT: from the index's last block, or - without it -
-    // the last FRESH_BLOCKS (never before the launch).
-    const from = Math.max(listOk ? list.to + 1 : head.number - FRESH_BLOCKS, Number(since) || 0, 0);
+    // AND THE CHAIN AFTER IT: from the block the index is complete to; with
+    // no such block, from the launch; without the index (or the launch's
+    // block), the last FRESH_BLOCKS - and an index that should have had this
+    // launch then says what is not read (gapBefore).
+    const sinceN = Number(since) || 0;
+    let from, gapBefore = 0;
+    if (indexTo !== null) from = Math.max(indexTo + 1, sinceN, 0);
+    else if (stale && sinceN > 0) from = sinceN;
+    else {
+      from = Math.max(head.number - FRESH_BLOCKS, sinceN, 0);
+      if (stale && from > 0) gapBefore = from;
+    }
     let complete = true, reached = head.number;
     if (from <= head.number) {
       const got = await Sh.getLogs(r, { address: R.EAS, topics: [ID.attested, "0x" + pad(token), null, KIND_UIDS] }, from, head.number, GAP_BUDGET);
@@ -136,23 +165,45 @@
       }
     }
     const all = [...cands.values()];
-    // EVERY POST, READ AGAIN FROM EAS.
+    // EVERY POST, READ AGAIN FROM EAS - once more for any that did not answer.
     const recs = await r.calls(all.map((c) => ({ to: R.EAS, data: SEL.getAttestation + c.uid.slice(2) })));
+    const again = all.map((_, i) => i).filter((i) => !recs[i]);
+    if (again.length) {
+      const got = await r.calls(again.map((i) => ({ to: R.EAS, data: SEL.getAttestation + all[i].uid.slice(2) })));
+      again.forEach((i, j) => { recs[i] = got[j]; });
+    }
+    /// WHERE A POST IS IN THE CHAIN, from its transaction's receipt: { block,
+    /// index }, or null where the receipt could not be read or does not bear it.
+    const placeOf = async (c) => {
+      let rec = null;
+      for (let k = 0; k < 2 && !rec; k++) rec = await r.rpc("eth_getTransactionReceipt", [c.tx]).catch(() => null);
+      const l = rec && Array.isArray(rec.logs) && rec.logs.find((x) => lc(x.address) === EAS && lc(x.topics && x.topics[0]) === ID.attested && lc(x.data) === c.uid);
+      return l ? { block: parseInt(l.blockNumber, 16), index: parseInt(l.logIndex, 16) } : null;
+    };
     // A POLL'S OWN BLOCK, from its transaction's receipt when the index said
     // it: its snapshot is the block before, and a block the index got wrong
-    // would weigh every vote at the wrong time.
+    // would weigh every vote at the wrong time. A poll whose block is not
+    // confirmed is not shown - and is said to be not read, not "refused".
     await Promise.all(all.map(async (c, i) => {
       if (c.kind !== "proposal" || !c.indexed || !recs[i]) return;
-      const rec = await r.rpc("eth_getTransactionReceipt", [c.tx]).catch(() => null);
-      const l = rec && Array.isArray(rec.logs) && rec.logs.find((x) => lc(x.address) === EAS && lc(x.topics && x.topics[0]) === ID.attested && lc(x.data) === c.uid);
-      if (!l) { recs[i] = null; return; }
-      c.block = parseInt(l.blockNumber, 16);
-      c.index = parseInt(l.logIndex, 16);
+      const at = await placeOf(c);
+      if (!at) { c.unread = true; return; }
+      c.block = at.block;
+      c.index = at.index;
     }));
-    const order = all.map((c, i) => ({ c, rec: recs[i] })).filter((x) => x.rec).sort((x, y) => R.order(x.c, y.c));
+    // A POST NOT READ (its record, or a poll's receipt) IS NOT A POST NOT THERE
+    // (Codex, final review 03): it is counted, and what it could change - a
+    // poll's count, the links in force, the polls listed - is said to be partial.
+    const missing = all.filter((c, i) => !recs[i] || c.unread);
+    const missingUid = new Set(missing.map((c) => c.uid));
+    // THE POLLS FIRST, so that a vote is checked against its poll whatever
+    // place the index gave it; then the chain's order.
+    const first = (c) => (c.kind === "proposal" ? 0 : 1);
+    const order = all.map((c, i) => ({ c, rec: recs[i] })).filter((x) => x.rec && !x.c.unread).sort((x, y) => first(x.c) - first(y.c) || R.order(x.c, y.c));
     const polls = new Map();
     const posts = [], links = [], votes = [];
-    let refused = 0;
+    let refused = 0, orphans = 0;
+    const refusedWhy = {};
     for (const { c, rec } of order) {
       let a, values;
       try {
@@ -161,8 +212,14 @@
       } catch { refused++; continue; }
       if (lc(a.uid) !== c.uid || lc(a.schema) !== ID[c.kind]) { refused++; continue; }
       const ok = R.check(c.kind, a, values, { token, creator, proposals: polls });
-      if (!ok.ok) { refused++; continue; }
-      const base = { uid: c.uid, tx: c.tx, block: c.block, index: c.index, time: a.time, by: lc(a.attester) };
+      if (!ok.ok) {
+        // A VOTE FOR A POLL THAT WAS NOT READ may be that poll's: not refused.
+        if (c.kind === "vote" && missingUid.has(lc(a.refUID))) { orphans++; continue; }
+        refused++;
+        refusedWhy[c.uid] = ok.why || "";
+        continue;
+      }
+      const base = { uid: c.uid, tx: c.tx, block: c.block, index: c.index, time: a.time, by: lc(a.attester), indexed: !!c.indexed };
       if (c.kind === "update") posts.push({ ...base, text: ok.item.text });
       else if (c.kind === "profile") links.push({ ...base, ...ok.item });
       else if (c.kind === "proposal") {
@@ -174,17 +231,36 @@
         votes.push(v);
       }
     }
+    // WHICH CAME LAST, WHERE IT DECIDES - a voter's votes in a poll, a field's
+    // links - is the chain's order: an indexed post's place is the index's
+    // word until its receipt says it (Codex, final review 05). A post from the
+    // chain's own logs is placed by them.
+    const groups = new Map();
+    const join = (k, x) => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); };
+    for (const v of votes) join("v|" + v.proposal + "|" + v.voter, v);
+    for (const l of links) join("l|" + l.field, l);
+    const toPlace = [...groups.values()].filter((g) => g.length > 1).flat().filter((x) => x.indexed);
+    await Promise.all(toPlace.map(async (x) => {
+      const at = await placeOf(x);
+      if (at) { x.block = at.block; x.index = at.index; } else x.unplaced = true;
+    }));
     // EACH POLL, COUNTED AGAIN: every voter's balance at the snapshot.
     const list2 = [...polls.values()];
+    // A VOTE NOT READ: its poll's, as the index said it, or - from the chain's
+    // logs, whose poll is in the record not read - any poll's.
+    const lostVotes = missing.filter((c) => c.kind === "vote");
     const asks = [];
     for (const p of list2) {
+      p.why = [];
+      if (lostVotes.some((c) => !c.poll || c.poll === p.uid)) p.why.push("votes");
+      if (p.votes.some((v) => v.unplaced)) p.why.push("order");
       p.ballots = R.ballotsOf(p.votes);
       for (const b of p.ballots) asks.push({ p, voter: b.voter });
     }
     const bal = await r.calls(asks.map((x) => ({ to: token, data: SEL.balanceOf + pad(x.voter), block: "0x" + x.p.snapshot.toString(16) })));
     for (const p of list2) p.weights = new Map();
     asks.forEach((x, i) => {
-      if (bal[i] === null || !/^0x[0-9a-fA-F]{64}/.test(bal[i])) x.p.partial = true;
+      if (bal[i] === null || !/^0x[0-9a-fA-F]{64}/.test(bal[i])) { if (!x.p.why.includes("balances")) x.p.why.push("balances"); }
       else x.p.weights.set(x.voter, BigInt("0x" + bal[i].slice(2, 66)));
     });
     for (const p of list2) {
@@ -193,14 +269,25 @@
       p.voters = t.voters;
       p.total = t.total;
       p.open = R.isOpen(p, head.ts);
+      // A PARTIAL COUNT IS NOT A RESULT: the page says so beside it.
+      p.partial = p.why.length > 0;
     }
-    // THE LINKS IN FORCE, and which the index found named the token.
-    const profile = R.profileOf(links);
+    // THE LINKS IN FORCE, and which the index found named the token. A field
+    // whose posts' order could not be read has none in force here.
+    const unsure = [...new Set(links.filter((l) => l.unplaced).map((l) => l.field))];
+    const profile = R.profileOf(links.filter((l) => !unsure.includes(l.field)));
+    // EACH LINK'S CHECK, as the index last found it: "found" (the other side
+    // named the token), "absent" (read, and did not), "unread" (could not be
+    // read) - with when. A check from before the states says found or absent.
     for (const [field, l] of Object.entries(profile)) {
-      const check = fileOk && file.checks && file.checks[l.uid];
-      l.verified = !!(check && check.ok === true);
-      l.checked = !!check;
-      l.how = check ? String(check.how || "") : "";
+      const check = fileOk && file.checks && typeof file.checks === "object" ? file.checks[l.uid] : null;
+      const state = !check ? "" : ["found", "absent", "unread"].includes(check.state) ? check.state : check.ok === true ? "found" : "absent";
+      l.state = state;
+      l.verified = state === "found";
+      l.checked = state === "found" || state === "absent";
+      l.at = check && Number.isSafeInteger(check.at) && check.at > 0 ? check.at : 0;
+      l.tried = check && Number.isSafeInteger(check.tried) && check.tried > 0 ? check.tried : 0;
+      l.how = check ? String(check.how || "").slice(0, 80) : "";
       void field;
     }
     return {
@@ -209,8 +296,13 @@
       profile,
       polls: list2.sort((a, b) => R.order(b, a)),
       votes: votes.length,
-      refused,
-      complete, reached, from, indexed: listOk,
+      refused, refusedWhy, orphans,
+      // NOT READ: how many posts, of each kind; the fields with no link in force here.
+      unread: missing.length,
+      unreadKinds: { update: missing.filter((c) => c.kind === "update").length, profile: missing.filter((c) => c.kind === "profile").length,
+        proposal: missing.filter((c) => c.kind === "proposal").length, vote: lostVotes.length },
+      unsure,
+      complete, reached, from, gapBefore, stale, indexed: listOk,
     };
   }
 
@@ -251,6 +343,7 @@
   }
   /// SENDS ONE POST from the bar's wallet. `say(kind, text)` reports; answers
   /// true once the post is on chain.
+  /// Answers the post's uid (truthy) once it is on chain, or false.
   async function send({ r, chainId, kind, token, values, ref, say }) {
     const Bar = window.CurbBar;
     const eth = Bar && Bar.wallet();
@@ -282,14 +375,20 @@
     }
     say("wait", "Posting…");
     const rec = await receiptOf(r, hash);
-    const verdict = rec && window.CurbTx ? window.CurbTx.receiptVerdict(rec, who) : rec ? { ok: rec.status === "0x1" } : null;
-    if (!verdict || !verdict.ok) { say("err", "The post failed on chain."); return false; }
+    // NO RECEIPT SEEN IS NOT A FAILED POST (Codex, final review 07): it may
+    // still be mined. The transaction is named, and posting again is not asked for.
+    if (!rec) {
+      say("wait", "Sent, not confirmed yet: no receipt for transaction " + hash + " was seen on this endpoint. Look it up in your wallet's activity before posting again - it may still go through.");
+      return false;
+    }
+    const verdict = window.CurbTx ? window.CurbTx.receiptVerdict(rec, who) : { ok: rec.status === "0x1" };
+    if (!verdict || !verdict.ok) { say("err", "The post failed on chain (transaction " + hash + ")."); return false; }
     const logs = window.CurbTx ? window.CurbTx.ownLogs(rec, who) : rec.logs || [];
-    const made = logs.some((l) => lc(l.address) === EAS && Array.isArray(l.topics) && lc(l.topics[0]) === ID.attested &&
+    const made = logs.find((l) => lc(l.address) === EAS && Array.isArray(l.topics) && lc(l.topics[0]) === ID.attested &&
       lc(l.topics[1]) === "0x" + pad(token) && lc(l.topics[3]) === ID[kind]);
     if (!made) { say("err", "The transaction was mined but carries no post. Look it up in your wallet's activity before posting again."); return false; }
     void chainId;
-    return true;
+    return /^0x[0-9a-f]{64}$/.test(lc(made.data)) ? lc(made.data) : true;
   }
 
   // ---------------------------------------------------------------- drawing
@@ -298,17 +397,28 @@
     x: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 2.5h3.2l7.8 11H10.3zM13.2 2.5 9 7.3M2.8 13.5 7 8.7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
     telegram: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M14 2.6 1.9 7.3c-.6.2-.6 1 0 1.2l3 1 1.2 3.6c.2.5.8.6 1.1.2l1.7-1.7 3 2.2c.4.3 1 .1 1.1-.4L14.9 3.4c.1-.6-.4-1-.9-.8zM5 9.4l6.6-4.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   };
-  const LABEL = { website: "Website", x: "X", telegram: "Telegram" };
+  const LABEL = { website: "Website", x: "X", telegram: "Telegram", note: "note" };
+  const PARTIAL = { votes: "some votes could not be read", order: "the order of a voter's votes could not be confirmed", balances: "some balances could not be read" };
   const OTHER_SIDE = { website: "the website", x: "the X post", telegram: "the Telegram channel" };
   function linkRow(field, l, token) {
     const shown = field === "website" ? l.value.replace(/^https:\/\//, "") : "@" + l.value.split("/").pop();
-    const badge = l.verified
-      ? el("span", { class: "cmBadge ok", title: "Posted from the creator wallet, and " + OTHER_SIDE[field] + " names this token (" + token + ").", text: "Verified" })
-      : el("span", { class: "cmBadge", title: l.checked ? "Posted from the creator wallet, but " + OTHER_SIDE[field] + " does not name this token." : "Posted from the creator wallet; not checked yet.", text: l.checked ? "Not verified" : "Not checked yet" });
+    // WHAT CURB FOUND WHEN IT LAST READ THE OTHER SIDE, AND WHEN - never that
+    // the creator runs it (Codex, final review, risk C).
+    const day = (t) => new Date(t * 1000).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
+    const side = OTHER_SIDE[field];
+    const BADGE = {
+      found: ["Links back", "ok", "When Curb last read " + side + " (" + (l.at ? when(l.at) : "") + "), it showed this token's address (" + token + "). That does not prove who runs it."],
+      absent: ["No link back", "", "When Curb last read " + side + " (" + (l.at ? when(l.at) : "") + "), it did not show this token's address."],
+      unread: ["Not checked", "", "Curb could not read " + side + " when it last tried (" + (l.tried || l.at ? when(l.tried || l.at) : "") + "). It tries again within the hour."],
+      "": ["Not checked yet", "", "Curb has not read " + side + " yet."],
+    }[l.state || ""];
+    const badge = el("span", { class: "cmBadge" + (BADGE[1] ? " " + BADGE[1] : ""), "data-state": l.state || "none", title: "Posted from the creator wallet. " + BADGE[2], text: BADGE[0] });
+    const seen = l.state === "unread" ? l.tried || l.at : l.at;
+    const checked = seen ? el("span", { class: "cmChecked", title: when(seen), text: (l.state === "unread" ? "tried " : "checked ") + day(seen) }) : null;
     const a = el("a", { class: "cmLink", href: l.value, target: "_blank", rel: "noopener noreferrer nofollow ugc" });
     a.innerHTML = ICON[field];
     a.append(el("span", { class: "cmLinkText" }, [el("b", { text: LABEL[field] }), el("span", { text: shown })]));
-    return el("li", { class: "cmLinkRow", "data-field": field, "data-verified": l.verified ? "true" : "false" }, [a, badge]);
+    return el("li", { class: "cmLinkRow", "data-field": field, "data-verified": l.verified ? "true" : "false" }, [a, el("span", { class: "cmLinkCheck" }, [badge, checked])]);
   }
   function postEl(p, chainId) {
     const meta = el("header", { class: "cmPostHead" }, [el("time", { datetime: new Date(p.time * 1000).toISOString(), text: when(p.time) }), txLink(p.tx, chainId)]);
@@ -387,6 +497,17 @@
       // what a cut-short read leaves out is what came AFTER the block it reached.
       if (!d.complete) out.push(el("p", { class: "cmFine", text: "Posts after block " + d.reached.toLocaleString("en-US") + " are not read on this page yet." }));
       else if (!d.indexed) out.push(el("p", { class: "cmFine", text: "Read from the chain since block " + d.from.toLocaleString("en-US") + "." }));
+      // THE INDEX'S FILE FOR THIS LAUNCH WAS MISSING OR OLDER than its list.
+      if (d.gapBefore) out.push(el("p", { class: "cmFine", "data-k": "gap", text: "Curb's index for this launch could not be read just now: posts before block " + d.gapBefore.toLocaleString("en-US") + " are not shown." }));
+      // WHAT COULD NOT BE READ, AND WHAT IT LEAVES OPEN.
+      const u = d.unreadKinds || {};
+      const bits = [];
+      if (u.update) bits.push(u.update === 1 ? "an update" : u.update + " updates");
+      if (u.proposal) bits.push(u.proposal === 1 ? "a poll" : u.proposal + " polls");
+      if (u.vote) bits.push(u.vote === 1 ? "a vote" : u.vote + " votes");
+      if (u.profile) bits.push(u.profile === 1 ? "a link post" : u.profile + " link posts");
+      if (bits.length) out.push(el("p", { class: "cmMsg wait", "data-k": "unread", text: "Not read just now: " + bits.join(", ") + (u.profile ? ", so the links shown may not be the latest" : "") + ". Reload to read them again." }));
+      if (d.unsure && d.unsure.length) out.push(el("p", { class: "cmMsg wait", "data-k": "unsure", text: "Which of the creator's " + d.unsure.map((f) => LABEL[f] || f).join(" and ") + " posts came last could not be read just now, so none is shown." }));
       return out;
     }
 
@@ -402,7 +523,7 @@
         kids.push(el("section", { class: "cmSection" }, [
           el("h3", { text: "Links" }),
           el("ul", { class: "cmLinks" }, fields.map((f) => linkRow(f, d.profile[f], o.token))),
-          el("p", { class: "cmFine", text: "Posted from the creator wallet. Verified means the X post, Telegram channel or website itself names this token's address, as Curb last checked it." }),
+          el("p", { class: "cmFine", text: "Posted from the creator wallet. \u201cLinks back\u201d means the X post, Telegram channel or website itself showed this token's address when Curb last read it, on the date beside it. It does not prove who runs it." }),
         ]));
       }
       if (d.posts.length) {
@@ -415,7 +536,7 @@
       if (open.length) {
         kids.push(el("section", { class: "cmSection" }, [
           el("h3", { text: open.length === 1 ? "Open poll" : "Open polls" }),
-          ...open.map((p) => el("a", { class: "cmTeaser", href: "#proposals" }, [el("b", { text: p.question }), el("span", { text: "ends in " + inWords(p.ends - d.head.ts) + " · " + p.voters + (p.voters === 1 ? " voter" : " voters") })])),
+          ...open.map((p) => el("a", { class: "cmTeaser", href: "#proposals" }, [el("b", { text: p.question }), el("span", { text: "ends in " + inWords(p.ends - d.head.ts) + " · " + p.voters + (p.voters === 1 ? " voter" : " voters") + (p.partial ? " · partial count" : "") })])),
         ]));
       }
       if (!kids.length) kids.push(el("p", { class: "cmEmpty", text: "Nothing posted yet." }));
@@ -463,6 +584,9 @@
           return li;
         });
         const state = p.open ? "Open · ends " + when(p.ends) + " (in " + inWords(p.ends - d.head.ts) + ")" : "Ended " + when(p.ends);
+        // A PARTIAL COUNT IS NOT THE RESULT, and says why (Codex, final review 03, 05).
+        const partial = p.partial ? el("p", { class: "cmMsg wait", "data-k": "partial", text: "Partial count, not the result: " +
+          p.why.map((w) => PARTIAL[w] || w).join("; ") + " just now. Reload to count it again." }) : null;
         let you = null;
         if (p.open && who) {
           if (held === undefined) you = el("p", { class: "cmFine", text: "Reading your balance at the snapshot…" });
@@ -470,16 +594,17 @@
           else if (held > 0n) you = el("p", { class: "cmYou", text: "You held " + units(held, o.decimals) + " " + sym + " at the snapshot: your vote weighs that much." + (mine ? " Voting again replaces your vote." : "") });
           else you = el("p", { class: "cmYou none", text: "This wallet held no " + sym + " at the snapshot, so its vote would count for nothing." });
         } else if (p.open) you = el("p", { class: "cmFine", text: "Connect a wallet that held " + sym + " at the snapshot to vote." });
-        return el("article", { class: "cmPoll", "data-uid": p.uid, "data-open": p.open ? "true" : "false", "data-voters": p.voters, "data-weights": JSON.stringify(p.tally.map(String)) }, [
+        return el("article", { class: "cmPoll", "data-uid": p.uid, "data-open": p.open ? "true" : "false", "data-partial": p.partial ? "true" : "false", "data-voters": p.voters, "data-weights": JSON.stringify(p.tally.map(String)) }, [
           el("h3", { text: p.question }),
-          el("p", { class: "cmMeta", text: state + " · " + p.voters + (p.voters === 1 ? " voter" : " voters") + (p.partial ? " · some balances could not be read" : "") }),
+          el("p", { class: "cmMeta", text: state + " · " + p.voters + (p.voters === 1 ? " voter" : " voters") + (p.partial ? " · partial count" : "") }),
+          partial,
           el("ul", { class: "cmChoices" }, rows),
           you,
           el("p", { class: "cmFine", text: "Non-binding: this poll changes nothing on chain. Each vote weighs the voter's " + sym + " balance at block " +
             p.snapshot.toLocaleString("en-US") + ", the block before the poll was posted; a voter's last vote before it ends counts. Anyone can count it again from the chain." }),
         ]);
       });
-      const msg = el("p", { class: S.pollSaid ? "cmMsg " + S.pollSaid.kind : "cmMsg", hidden: !S.pollSaid, role: "status", "aria-live": "polite", text: S.pollSaid ? S.pollSaid.text : "" });
+      const msg = el("p", { class: S.pollSaid ? "cmMsg " + S.pollSaid.kind : "cmMsg", "data-k": "said", hidden: !S.pollSaid, role: "status", "aria-live": "polite", text: S.pollSaid ? S.pollSaid.text : "" });
       pane.replaceChildren(...(cards.length ? cards : [el("p", { class: "cmEmpty", text: "No polls yet." })]), msg, ...notes());
       S.pollMsg = msg;
     }
@@ -487,8 +612,28 @@
       btn.disabled = true;
       const sayPoll = (kind, text) => { S.pollSaid = { kind, text }; const m = S.pollMsg; if (!m) return; m.className = "cmMsg " + kind; m.textContent = text; m.hidden = false; };
       try {
-        const ok = await send({ r: o.r, chainId: o.chainId, kind: "vote", token: o.token, values: [choice], ref: p.uid, say: sayPoll });
-        if (ok) { sayPoll("ok", "Voted. It counts from now."); await reload(); }
+        // THE CHAIN'S TIME, JUST BEFORE SENDING (Codex, final review, risk A):
+        // a tab left open past the poll's end sends no vote that would not count.
+        const now = await o.r.head().catch(() => null);
+        if (now && !R.isOpen(p, now.ts)) {
+          sayPoll("err", "This poll ended " + when(p.ends) + ". A vote now would not count, so none was sent.");
+          await reload();
+          return;
+        }
+        const uid = await send({ r: o.r, chainId: o.chainId, kind: "vote", token: o.token, values: [choice], ref: p.uid, say: sayPoll });
+        if (uid) {
+          sayPoll("wait", "On chain. Reading the count again…");
+          await reload();
+          // COUNTED ONLY ONCE THE COUNT, READ AGAIN, HAS IT.
+          const d = S.data;
+          const q = d && d.polls.find((x) => x.uid === p.uid);
+          const mine = q && q.ballots.find((b) => b.voter === account());
+          const why = d && typeof uid === "string" ? d.refusedWhy[uid] : undefined;
+          if (mine && (typeof uid !== "string" || mine.uid === uid)) sayPoll("ok", q.partial ? "Voted. Your vote is in the count, which is partial just now." : "Voted. Your vote is in the count.");
+          else if (why === "after the poll ended") sayPoll("err", "Your vote was mined after the poll ended, so it does not count. It stays on chain.");
+          else if (why !== undefined) sayPoll("err", "Your vote is on chain but does not count" + (why ? ": " + why : "") + ".");
+          else sayPoll("wait", "Your vote is on chain; this page could not read it back yet. Reload in a moment to see it counted.");
+        }
       } catch (e) {
         sayPoll("err", String((e && e.message) || e));
       } finally {
@@ -566,7 +711,7 @@
           if (!n.value && !cur) { say("err", "Nothing to take down."); return; }
           post("profile", [field, n.value, n.proof], btn);
         });
-        return el("div", { class: "cmField" }, [el("label", { for: "cmField-" + field, text: label + (cur && cur.verified ? " · verified" : "") }), input, proof, el("div", { class: "cmFormFoot" }, [field === "note" ? counter(input, R.LIMITS.note) : el("span"), btn])]);
+        return el("div", { class: "cmField" }, [el("label", { for: "cmField-" + field, text: label + (cur && cur.verified ? " · links back" : "") }), input, proof, el("div", { class: "cmFormFoot" }, [field === "note" ? counter(input, R.LIMITS.note) : el("span"), btn])]);
       });
       return el("div", { class: "cmForm" }, [...rows, el("p", { class: "cmFine", text: "Save an empty field to take it down. Curb checks each link within the hour it reaches the index, and again every week." })]);
     }
