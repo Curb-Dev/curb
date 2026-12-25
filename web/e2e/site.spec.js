@@ -956,13 +956,14 @@ test("with no registry configured, the search says so", async ({ page }) => {
 
 /// NOTHING IS FETCHED OR READ UNTIL THE SEARCH IS OPENED: no search.js, no
 /// eth_call. A page that never searches pays nothing for it.
+/// On terms.html, which reads nothing itself; docs.html asks for one price.
 test("the search loads and reads nothing until it is opened", async ({ page }) => {
   const seen = { script: 0, calls: 0 };
   page.on("request", (r) => {
     if (r.url().endsWith("/search.js")) seen.script += 1;
     if (r.method() === "POST" && (r.postData() || "").includes("eth_call")) seen.calls += 1;
   });
-  await page.goto("/docs.html?" + new URLSearchParams({ rpc: STATE.rpc, lens: STATE.lens }).toString());
+  await page.goto("/terms.html?" + new URLSearchParams({ rpc: STATE.rpc, lens: STATE.lens }).toString());
   await barReady(page);
   await page.waitForTimeout(800);
   expect(seen, "the search was fetched or read before anyone opened it").toEqual({ script: 0, calls: 0 });
