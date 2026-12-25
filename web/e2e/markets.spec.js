@@ -124,7 +124,7 @@ function statsOf(chainId, reg, head) {
     launches, totals };
 }
 
-async function openPage(browser, url, stats, chainId) {
+async function openPage(browser, url, stats, chainId, checked) {
   const offered = D.assets.filter((a) => !a.hidden);
   const config = require("./serve.js").testConfig() +
     "\nObject.assign(window.CURB_SITE, { rpc: " + JSON.stringify(STATE.rpc) + ", lens: " + JSON.stringify(APP.lens) +
@@ -134,6 +134,7 @@ async function openPage(browser, url, stats, chainId) {
   p.on("pageerror", (e) => errors.push(e.message));
   await p.route(/\/config\.js(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: config }));
   await p.route("**/sharing/" + chainId + "/stats.json", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(stats) }));
+  if (checked) await p.route("**/sharing/" + chainId + "/history/checked.json", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(checked) }));
   await p.goto(url + (url.includes("?") ? "&" : "?") + new URLSearchParams({ rpc: STATE.rpc, lens: APP.lens }).toString());
   p.errors = errors;
   return p;
@@ -150,7 +151,13 @@ test("the markets list every offered asset with its feed's price and change, the
   const sndk = offered.find((a) => a.symbol === "SNDKc");
   expect(reg.rows.some((v) => v.quote === sndk.token.toLowerCase()), "the fork has an SNDKc launch, so it cannot be the asset with none").toBe(false);
 
-  const p = await openPage(browser, "/markets", stats, chainId);
+  // HOW FRESH THE INDEX IS: checked.json, which moves on every run, not only
+  // the block a number last changed at.
+  const upTo = stats.generatedAt.block + 500;
+  const checked = { schema: "curb.history-checked/1", chainId, launches: {}, counted: { stats: stats.generatedAt.block, to: upTo } };
+  const p = await openPage(browser, "/markets", stats, chainId, checked);
+  await expect(p.locator("#mkNotes")).toContainText("last changed at block " + stats.generatedAt.block.toLocaleString("en-US"), { timeout: 30_000 });
+  await expect(p.locator("#mkNotes")).toContainText("and hold up to block " + upTo.toLocaleString("en-US") + ", which it last counted to.");
   const cards = p.locator(".mkCard");
   await expect(cards).toHaveCount(offered.length, { timeout: 30_000 });
   expect(await cards.evaluateAll((els) => els.map((e) => e.dataset.asset))).toEqual(offered.map((a) => a.symbol));
@@ -229,6 +236,7 @@ test("the markets list every offered asset with its feed's price and change, the
   }
   // AND THE PAGE SAYS WHAT THE VOLUME IS: since launch, at the price now.
   await expect(q.locator("#mkNotes")).toContainText("valued at the asset's price now rather than each trade's own");
+  await expect(q.locator("#mkNotes"), "checked.json speaks for another stats.json, so nothing is said").not.toContainText("and hold up to");
   await q.close();
 
   // A FILE WHOSE COUNT IS NOT THE REGISTRY'S: its totals for an asset count one

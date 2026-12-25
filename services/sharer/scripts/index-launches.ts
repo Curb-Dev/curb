@@ -52,7 +52,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { decodeFunctionResult, encodeFunctionData, parseAbi, toFunctionSelector } from 'viem';
+import { patientRpc } from '../src/chain/patient.ts';
 import { httpRpc, type Rpc } from '../src/chain/rpc.ts';
+import { annotate } from '../src/ops/annotate.ts';
 import { loadOpsConfig } from '../src/ops/config.ts';
 import { DataRepo } from '../src/ops/github.ts';
 import { readRpcUrls, readSecret } from '../src/ops/secrets.ts';
@@ -475,7 +477,7 @@ async function main(): Promise<void> {
   const cfg = loadOpsConfig(process.env.CURB_SHARER_CONFIG || 'deploy/sharer.json');
   const urls = readRpcUrls('rpc_urls');
   if (!urls.length) throw new Error('no RPC: set the rpc_urls secret');
-  const rpc = httpRpc(urls[0].reveal(), { label: 'a' });
+  const rpc = patientRpc(httpRpc(urls[0].reveal(), { label: 'a' }));
   const chainId = Number(cfg.sharing.chainId);
   if (!cfg.registry || !cfg.lens) throw new Error('the config names no registry or no lens');
   if (!cfg.site) throw new Error('the config names no site.base');
@@ -510,13 +512,17 @@ async function main(): Promise<void> {
     rpc, chainId, registry: cfg.registry, lens: cfg.lens, siteBase: cfg.site.base, ...hidden, factoryQuotes, read, write,
     log: (l) => console.log(l),
   });
-  console.log(JSON.stringify({ mode: 'launches', ...r }));
-  if (r.failed) process.exitCode = 1;
+  console.log(JSON.stringify({ mode: 'launches', ...r, refused: rpc.refused() }));
+  if (r.failed) {
+    annotate('warning', 'launches.json', `${r.failed} of ${r.launches} launches could not be read; each keeps its last entry`);
+    process.exitCode = 1;
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('index-launches.ts')) {
   main().catch((e) => {
     console.error((e as Error).message);
+    annotate('warning', 'launches.json', (e as Error).message);
     process.exit(1);
   });
 }

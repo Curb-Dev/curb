@@ -44,7 +44,9 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { keccak256, toFunctionSelector } from 'viem';
 import { getLogsAdaptive, LogWindow, type RawLog } from '../src/chain/logs.ts';
+import { patientRpc } from '../src/chain/patient.ts';
 import { httpRpc, type Rpc } from '../src/chain/rpc.ts';
+import { annotate } from '../src/ops/annotate.ts';
 import { loadOpsConfig } from '../src/ops/config.ts';
 import { DataRepo } from '../src/ops/github.ts';
 import { readRpcUrls, readSecret } from '../src/ops/secrets.ts';
@@ -689,7 +691,7 @@ async function main(): Promise<void> {
   }
   const urls = readRpcUrls('rpc_urls');
   if (!urls.length) throw new Error('no RPC: set the rpc_urls secret');
-  const rpc = httpRpc(urls[0].reveal(), { label: 'a' });
+  const rpc = patientRpc(httpRpc(urls[0].reveal(), { label: 'a' }));
   const r = await indexCommunity({
     rpc, chainId, registry: cfg.registry, read, write,
     log: (l) => console.log(l),
@@ -701,13 +703,14 @@ async function main(): Promise<void> {
     lookup: async (host) => (await dnsLookup(host, { all: true })).map((x) => x.address),
   });
   if (posts) writeFileSync(posts, JSON.stringify(r.due));
-  console.log(JSON.stringify({ mode: 'community', ...r, due: r.due.length }));
+  console.log(JSON.stringify({ mode: 'community', ...r, due: r.due.length, refused: rpc.refused() }));
   if (r.failed) process.exitCode = 1;
 }
 
 if (process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/index-community.ts')) {
   main().catch((e) => {
     console.error((e as Error).message);
+    annotate('warning', 'communities.json', (e as Error).message);
     process.exit(1);
   });
 }

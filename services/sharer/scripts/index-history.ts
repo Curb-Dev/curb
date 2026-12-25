@@ -46,13 +46,16 @@
 //
 // Reads CURB_SHARER_CONFIG (deploy/sharer.json: registry, lens, dataRepo,
 // sharing.chainId) and the secrets rpc_urls (the first URL is used) and
-// data_repo_token, as every other command does (src/ops/secrets.ts).
+// data_repo_token, as every other command does (src/ops/secrets.ts). A request
+// the endpoint refuses as busy is asked again (src/chain/patient.ts).
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodeAbiParameters, keccak256, toEventSelector, toFunctionSelector } from 'viem';
 import { getLogsAdaptive, LogWindow, type RawLog } from '../src/chain/logs.ts';
+import { patientRpc } from '../src/chain/patient.ts';
 import { httpRpc, type Rpc } from '../src/chain/rpc.ts';
+import { annotate } from '../src/ops/annotate.ts';
 import { loadOpsConfig } from '../src/ops/config.ts';
 import { DataRepo } from '../src/ops/github.ts';
 import { readRpcUrls, readSecret } from '../src/ops/secrets.ts';
@@ -158,6 +161,12 @@ export interface CheckedFile {
   schema: string;
   chainId: number;
   launches: Record<string, { curve: string; file: number; to: number }>;
+  /** HOW FAR stats.json IS COUNTED, which is another question: a launch's logs
+   *  can be read and its numbers not. The last run that counted every launch
+   *  had read the chain to `to`, and the stats.json then in force was the one
+   *  generated at block `stats`. A page says how fresh the numbers are only
+   *  beside that very file (web/markets.js). Absent until such a run. */
+  counted?: { stats: number; to: number };
 }
 export const checkedPath = (chainId: number): string => `sharing/${chainId}/history/checked.json`;
 
@@ -174,6 +183,21 @@ export function parseChecked(bytes: Uint8Array | null, chainId: number): Checked
     }
   } catch { /* none */ }
   return out;
+}
+
+/** checked.json's `counted` read back, or undefined; and the block stats.json
+ *  was generated at, or undefined. */
+export function parseCounted(bytes: Uint8Array | null): CheckedFile['counted'] {
+  try {
+    const c = (JSON.parse(Buffer.from(bytes ?? []).toString('utf8')) as CheckedFile).counted;
+    return c && Number.isSafeInteger(c.stats) && Number.isSafeInteger(c.to) && c.to >= c.stats ? { stats: c.stats, to: c.to } : undefined;
+  } catch { return undefined; }
+}
+function generatedAt(bytes: Uint8Array | null): number | undefined {
+  try {
+    const n = (JSON.parse(Buffer.from(bytes ?? []).toString('utf8')) as StatsFile).generatedAt.block;
+    return Number.isSafeInteger(n) ? n : undefined;
+  } catch { return undefined; }
 }
 
 /** A file read back, or null when it is not one this script wrote for this
@@ -473,6 +497,10 @@ export async function blockTimes(rpc: Rpc, f: HistoryFile, known: Record<string,
 
 export interface IndexDeps {
   rpc: Rpc;
+  /** The same endpoint without rpc's waits, for the blocks' times: a refused
+   *  one is left out, and waiting for thousands of them would take the job past
+   *  its time with nothing written. */
+  quick?: Rpc;
   chainId: number;
   registry: string;
   lens: string;
@@ -495,10 +523,12 @@ export async function indexAll(d: IndexDeps): Promise<{ launches: number; writte
   let written = 0, failed = 0;
   // A LAUNCH THIS RUN COULD NOT READ KEEPS WHAT WAS CHECKED BEFORE: that is
   // still true of its file, which nothing here changed.
-  const before = parseChecked(await d.read(checkedPath(d.chainId)), d.chainId);
+  const checkedBytes = await d.read(checkedPath(d.chainId));
+  const before = parseChecked(checkedBytes, d.chainId);
   const checked: CheckedFile['launches'] = { ...before };
   // AND ITS NUMBERS IN stats.json, which nothing this run counted changes.
-  const statsBefore = parseStats(await d.read(statsPath(d.chainId)), d.chainId);
+  const statsBytes = await d.read(statsPath(d.chainId));
+  const statsBefore = parseStats(statsBytes, d.chainId);
   const stats: StatsFile['launches'] = { ...statsBefore };
   // EACH QUOTE ASSET'S decimals(), read once a run, by the first launch that wants it.
   const decimals = new Map<string, number>();
@@ -569,7 +599,7 @@ export async function indexAll(d: IndexDeps): Promise<{ launches: number; writte
           swaps: merge(old ? old.swaps : [], swaps.map(slim)),
           fees: merge(old ? old.fees : [], fees.map(slim)),
         };
-        file.times = await blockTimes(d.rpc, file, old ? old.times : {});
+        file.times = await blockTimes(d.quick ?? d.rpc, file, old ? old.times : {});
         await d.write(path, new Uint8Array(Buffer.from(JSON.stringify(file))), `history ${token} to ${to}`);
         checked[token.toLowerCase()] = { curve: curve.toLowerCase(), file: Number(to), to: Number(to) };
         written++;
@@ -592,13 +622,9 @@ export async function indexAll(d: IndexDeps): Promise<{ launches: number; writte
       d.log(`launch ${i} ${token}: ${(e as Error).message}`);
     }
   }
-  // WRITTEN AFTER THE FILES IT SPEAKS FOR, and only when it says something new.
-  if (JSON.stringify(checked) !== JSON.stringify(before)) {
-    const body: CheckedFile = { schema: CHECKED_SCHEMA, chainId: d.chainId, launches: checked };
-    await d.write(checkedPath(d.chainId), new Uint8Array(Buffer.from(JSON.stringify(body))), `history checked to ${to}`);
-  }
-  // AND THE NUMBERS, LAST, and only when they changed: the run's block alone
-  // is no change, or every run would be a commit.
+  // THE NUMBERS, only when they changed: the run's block alone is no change, or
+  // every run would be a commit.
+  let inForce = generatedAt(statsBytes);
   if (JSON.stringify(stats) !== JSON.stringify(statsBefore)) {
     const body: StatsFile = {
       schema: STATS_SCHEMA,
@@ -608,6 +634,15 @@ export async function indexAll(d: IndexDeps): Promise<{ launches: number; writte
       totals: totalsOf(stats),
     };
     await d.write(statsPath(d.chainId), new Uint8Array(Buffer.from(JSON.stringify(body))), `stats to ${to}`);
+    inForce = Number(to);
+  }
+  // checked.json LAST, after every file it speaks for, and only when it says
+  // something new. A run that could not count a launch leaves `counted` as it was.
+  const countedBefore = parseCounted(checkedBytes);
+  const counted = failed || inForce === undefined ? countedBefore : { stats: inForce, to: Number(to) };
+  if (JSON.stringify([checked, counted]) !== JSON.stringify([before, countedBefore])) {
+    const body: CheckedFile = { schema: CHECKED_SCHEMA, chainId: d.chainId, launches: checked, ...(counted ? { counted } : {}) };
+    await d.write(checkedPath(d.chainId), new Uint8Array(Buffer.from(JSON.stringify(body))), `history checked to ${to}`);
   }
   return { launches: count, written, failed };
 }
@@ -618,7 +653,8 @@ async function main(): Promise<void> {
   const cfg = loadOpsConfig(process.env.CURB_SHARER_CONFIG || 'deploy/sharer.json');
   const urls = readRpcUrls('rpc_urls');
   if (!urls.length) throw new Error('no RPC: set the rpc_urls secret');
-  const rpc = httpRpc(urls[0].reveal(), { label: 'a' });
+  const quick = httpRpc(urls[0].reveal(), { label: 'a' });
+  const rpc = patientRpc(quick);
   const chainId = Number(cfg.sharing.chainId);
   const registry = cfg.registry;
   const lens = cfg.lens;
@@ -644,14 +680,19 @@ async function main(): Promise<void> {
       await repo.upsert(path, bytes, message);
     };
   }
-  const r = await indexAll({ rpc, chainId, registry, lens, read, write, log: (l) => console.log(l) });
-  console.log(JSON.stringify({ mode: 'history', ...r }));
-  if (r.failed) process.exitCode = 1;
+  const lines: string[] = [];
+  const r = await indexAll({ rpc, quick, chainId, registry, lens, read, write, log: (l) => { lines.push(l); console.log(l); } });
+  console.log(JSON.stringify({ mode: 'history', ...r, refused: rpc.refused() }));
+  if (r.failed) {
+    annotate('error', 'history-index', `${r.failed} of ${r.launches} launches could not be read. ${lines.filter((l) => l.startsWith('launch ')).slice(0, 3).join(' | ')}`);
+    process.exitCode = 1;
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('index-history.ts')) {
   main().catch((e) => {
     console.error((e as Error).message);
+    annotate('error', 'history-index', (e as Error).message);
     process.exit(1);
   });
 }

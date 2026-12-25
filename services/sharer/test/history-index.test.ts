@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toFunctionSelector } from 'viem';
-import { indexAll, merge, parseFile, parseChecked, parseStats, slim, SCHEMA, CHECKED_SCHEMA, STATS_SCHEMA, TOPIC, CURB_ROUTER, POOL_MANAGER, REWRITE_AFTER, type HistoryFile, type IndexLog } from '../scripts/index-history.ts';
+import { indexAll, merge, parseFile, parseChecked, parseCounted, parseStats, slim, SCHEMA, CHECKED_SCHEMA, STATS_SCHEMA, TOPIC, CURB_ROUTER, POOL_MANAGER, REWRITE_AFTER, type HistoryFile, type IndexLog } from '../scripts/index-history.ts';
 import type { Rpc } from '../src/chain/rpc.ts';
 
 const REGISTRY = '0x86e9a01f3959a96469051ae1a73d5c09b0bac110';
@@ -195,7 +195,7 @@ test("checked.json says how far each file is complete: a quiet run moves it on t
   const s = store();
   const logs = [log(CURVE, TOPIC.curveBuy, 1001, 0)];
   await run(s, 2000, logs);
-  assert.deepEqual(checkedOf(s), { schema: CHECKED_SCHEMA, chainId: 8453, launches: { [TOKEN]: { curve: CURVE, file: 2000, to: 2000 } } });
+  assert.deepEqual(checkedOf(s), { schema: CHECKED_SCHEMA, chainId: 8453, launches: { [TOKEN]: { curve: CURVE, file: 2000, to: 2000 } }, counted: { stats: 2000, to: 2000 } });
   // NOTHING NEW: the file stays at 2000, and it is known complete to 2300.
   const r = await run(s, 2300, logs);
   assert.equal(r.written, 0);
@@ -245,6 +245,44 @@ test("a launch the run cannot read keeps the entry it had, and an entry naming a
   assert.deepEqual(checkedOf(s).launches[TOKEN], { curve: CURVE, file: 2000, to: 2700 }, 'the file at 2000, unchanged, complete to 2700');
 });
 
+test("checked.json's counted says how far stats.json is counted, and for which stats.json: a run that could not count a launch leaves it", async () => {
+  const s = store();
+  const logs = [buy(CURVE, A, 1001, 0, [1000n, 500n, 10n, 5n])];
+  await run(s, 2000, logs);
+  // A QUIET RUN: the same stats.json, counted further.
+  await run(s, 2300, logs);
+  assert.deepEqual([checkedOf(s).counted, statsOf(s).generatedAt.block], [{ stats: 2000, to: 2300 }, 2000]);
+  // A TRADE WHOSE NUMBERS CANNOT BE COUNTED (no decimals()): its log file and
+  // that file's entry move on, stats.json lacks the trade, and nothing says
+  // otherwise.
+  logs.push(ev(CURVE, [TOPIC.curveSell, at(A), at(A)], [50n, 150n, 2n, 1n], 2400, 0));
+  const c = chain({ safe: 2500, logs });
+  const noDecimals: Rpc = { label: 'a', request: (a) => (a.method === 'eth_call' && (a.params as any[])[0].to === QUOTE ? Promise.resolve('0x') : c.rpc.request(a)) };
+  assert.equal((await run(s, 2500, logs, noDecimals)).failed, 1);
+  assert.equal(checkedOf(s).launches[TOKEN].to, 2500);
+  assert.deepEqual([checkedOf(s).counted, statsOf(s).launches[TOKEN].curveSells], [{ stats: 2000, to: 2300 }, 0]);
+  // COUNTED AGAIN: a new stats.json, and counted names it.
+  await run(s, 2600, logs);
+  assert.deepEqual([checkedOf(s).counted, statsOf(s).generatedAt.block, statsOf(s).launches[TOKEN].curveSells], [{ stats: 2600, to: 2600 }, 2600, 1]);
+  // READ BACK only well formed.
+  const bytes = (j: unknown) => new Uint8Array(Buffer.from(JSON.stringify(j)));
+  assert.deepEqual(parseCounted(bytes({ counted: { stats: 5, to: 9, x: 1 } })), { stats: 5, to: 9 });
+  for (const bad of [{}, { counted: null }, { counted: { stats: 9, to: 5 } }, { counted: { stats: '5', to: 9 } }, null]) assert.equal(parseCounted(bytes(bad)), undefined);
+  assert.equal(parseCounted(null), undefined);
+});
+
+test("blocks' times are asked of the endpoint without its waits, and a refused one is left out", async () => {
+  const s = store();
+  const logs = [log(CURVE, TOPIC.curveBuy, 1001, 0), log(CURVE, TOPIC.curveBuy, 1002, 0)];
+  const c = chain({ safe: 2000, logs });
+  const asked: string[] = [];
+  const quick: Rpc = { label: 'a', request: (a) => { asked.push(String((a.params as any[])[0])); return asked.length === 1 ? Promise.reject(new Error('rate limit exceeded')) : c.rpc.request(a); } };
+  const r = await indexAll({ rpc: c.rpc, quick, chainId: 8453, registry: REGISTRY, lens: LENS, read: s.read, write: s.write, log: () => {} });
+  assert.equal(r.failed, 0);
+  assert.deepEqual(asked, [hex(1001), hex(1002)]);
+  assert.deepEqual(s.file(PATH).times, { 1002: 2004 });
+});
+
 // ---------------------------------------------------------------- stats.json
 const STATS = 'sharing/8453/stats.json';
 const statsOf = (s: ReturnType<typeof store>) => JSON.parse(Buffer.from(s.files.get(STATS)!).toString('utf8'));
@@ -291,7 +329,7 @@ test("stats.json counts each launch's trades, traders, volumes and holders from 
   const c1 = chain({ safe: 2000, logs, launches: launches2() });
   const r1 = await indexAll({ rpc: c1.rpc, chainId: 8453, registry: REGISTRY, lens: LENS, read: c.read, write: c.write, log: () => {} });
   assert.deepEqual(r1, { launches: 2, written: 2, failed: 0 });
-  assert.equal(c.writes.at(-1), STATS, 'after the files it counts');
+  assert.deepEqual(c.writes.slice(-2), [STATS, CHECKED], 'after the files it counts, and checked.json, which speaks for them all, last');
   assert.equal(c.writes.filter((p) => p === STATS).length, 1, 'once a run');
   assert.equal(c1.calls.filter((x) => x.method === 'eth_call' && x.params[0].to === QUOTE).length, 1, "the quote asset's decimals, read once for both launches");
   const one = {
@@ -421,7 +459,7 @@ test('stats.json is written only when its numbers change: a later block with not
   const logs = [buy(CURVE, A, 1001, 0, [1000n, 500n, 0n, 0n])];
   const go = (safe: number) => indexAll({ rpc: chain({ safe, logs }).rpc, chainId: 8453, registry: REGISTRY, lens: LENS, read: c.read, write: c.write, log: () => {} });
   await go(2000);
-  assert.deepEqual(c.writes, [PATH, CHECKED, STATS]);
+  assert.deepEqual(c.writes, [PATH, STATS, CHECKED]);
   // NOTHING NEW: checked.json moves on, the numbers do not.
   c.writes.length = 0;
   await go(2300);
@@ -435,7 +473,7 @@ test('stats.json is written only when its numbers change: a later block with not
   c.writes.length = 0;
   logs.push(buy(CURVE, B, 30000, 0, [10n, 5n, 0n, 0n]));
   await go(30100);
-  assert.deepEqual(c.writes, [PATH, CHECKED, STATS]);
+  assert.deepEqual(c.writes, [PATH, STATS, CHECKED]);
   assert.deepEqual(statsOf(s).generatedAt, { block: 30100, timestamp: 60200 });
   assert.equal(statsOf(s).launches[TOKEN].curveBuys, 2);
   // AND WHAT IS READ BACK: only well-formed entries, in the shape they are written.
@@ -475,7 +513,7 @@ test("a launch that shares carries what its distributor has paid its holders, re
   c.writes.length = 0;
   const second = go(2300, [1_234_567n, 89n]);
   assert.deepEqual(await second.run, { launches: 2, written: 0, failed: 0 });
-  assert.deepEqual(c.writes, [CHECKED, STATS]);
+  assert.deepEqual(c.writes, [STATS, CHECKED]);
   assert.deepEqual(statsOf(s).launches[TOKEN].holderSharing, { distributor: DIST, paidQuote: '1234567', paidToken: '89' },
     'totalPaid0 in the quote asset, totalPaid1 in the token');
   assert.equal(statsOf(s).launches[TOKEN].quoteDecimals, 6, 'and the decimals that place the point, beside it');

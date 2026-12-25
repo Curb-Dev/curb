@@ -1324,6 +1324,26 @@ the same way. Do this again after every change to the repository's settings.
   chain: Actions → `history-index` → "Disable workflow" (both stop). If GitHub
   switched it off for 60 days without a commit, "Enable workflow", then "Run
   workflow" from `main` once, to start the chain again.
+- **IS THE INDEX UP TO DATE? READ `history/checked.json`, NOT `stats.json`.**
+  `stats.json` is written only when a number changes, so on a quiet day its
+  `generatedAt` is hours old and nothing is wrong.
+  `sharing/8453/history/checked.json` moves on every run. Each launch's `to`
+  is the block its log file is complete to; `counted.to` is the block the last
+  run that counted EVERY launch had read to, and holds for the `stats.json`
+  generated at block `counted.stats`. Compare either with Base's safe block
+  (0.2 s a block, so 15 minutes is about 4,500). `to` moving while
+  `counted.to` stands still means a launch's numbers cannot be counted: the
+  run is red and names it.
+- **A RED `history-index` RUN** says why on the run's own page, under
+  "Annotations", without signing in: the endpoint, the data repository or a
+  contract that did not answer. Until 25 December 2026 about one run in eleven
+  went red within seconds: the public gateway answered a burst with "rate limit
+  exceeded" (HTTP 429), `eth_getLogs` waited and asked again and the reads
+  after it did not. Now they do (`src/chain/patient.ts`): a log read gives up
+  after five refusals in about 8 seconds, any other read after seven in about
+  half a minute. The run's last JSON line counts refusals as `refused`; a few a
+  run are normal. Blocks' times are asked once each: one that is refused is left
+  for the next run, or for the page to read.
 - **THE STANDBY ALONE.** By the owner's decision of 16 October 2026 there is
   no keeper host yet: the `sharing-keeper` workflow is the only keeper. With
   no `ops/status.json` ever written it acts on every run ("no primary

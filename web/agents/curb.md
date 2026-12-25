@@ -84,7 +84,7 @@ Example entry:
 
 ### Stats
 
-`GET https://curbfun.xyz/sharing/8453/stats.json` (schema `curb.stats/1`). Per launch: trades, buyers, traders, holders and volumes in raw units, and `holderSharing`; per paired asset: `totals`. It is written only when a number changes, so an old `generatedAt` does not mean it is stale.
+`GET https://curbfun.xyz/sharing/8453/stats.json` (schema `curb.stats/1`). Per launch: trades, buyers, traders, holders and volumes in raw units, and `holderSharing`; per paired asset: `totals`. It is written only when a number changes, so an old `generatedAt` does not mean it is stale. `history/checked.json` (below) moves every run: when its `counted.stats` is this file's `generatedAt.block`, these numbers hold up to block `counted.to`.
 
 ### History
 

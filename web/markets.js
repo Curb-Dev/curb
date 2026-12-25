@@ -238,6 +238,7 @@ const S = {
   now: 0,               // the chain's clock: the latest block's timestamp
   chain: null,          // { total, rows } read whole, { error, total } when not; null while reading
   stats: undefined,     // stats.json, null when it could not be read; undefined while reading
+  counted: null,        // checked.json's `counted`: how far stats.json's figures hold
   feeds: new Map(),     // token -> feedChange's answer | { error } | null (no feed)
   sparks: new Map(),    // token -> feedHistory's answer | { error } | null
   hist: new Map(),      // token|days -> feedHistory's answer | { error } | null
@@ -343,6 +344,29 @@ async function lockedPosition(graduator, v) {
   // PositionInfo: | 200 bits of the pool id | 24 tickUpper | 24 tickLower | 8 |.
   if ((info >> 56n) !== (BigInt(v.poolId) >> 56n)) throw new Error("the lock's position is in another pool");
   return { sqrt: numAt(sh, 0), liquidity: numAt(lh, 0), ...ticksOf(info) };
+}
+
+/// HOW FAR stats.json IS COUNTED (checked.json `counted`), or null. stats.json
+/// is written only when a number changes, so its own block says when something
+/// last happened, not how recently the index looked: checked.json, which moves
+/// on every run, says that.
+async function readCounted() {
+  try {
+    const res = await fetch("/sharing/" + S.site.chainId + "/history/checked.json", { signal: AbortSignal.timeout(10000) });
+    const j = res.ok ? await res.json() : null;
+    const c = j && j.schema === "curb.history-checked/1" && j.chainId === S.site.chainId ? j.counted : null;
+    return c && Number.isSafeInteger(c.stats) && Number.isSafeInteger(c.to) ? c : null;
+  } catch { return null; }
+}
+/// The index's words on its own freshness, after VOLUME_WORDS. ONLY FOR THE
+/// VERSION OF stats.json THIS PAGE HOLDS (counted.stats): the two are fetched and
+/// cached apart, and a newer checked.json says nothing of older figures.
+function indexWords() {
+  const g = S.stats.generatedAt || {}, c = S.counted;
+  if (!Number.isSafeInteger(g.block)) return "";
+  const block = (n) => "block " + n.toLocaleString("en-US");
+  return " The index's figures last changed at " + block(g.block) + (Number.isSafeInteger(g.timestamp) ? " (" + utc(g.timestamp) + ")" : "") +
+    (c && c.stats === g.block && c.to > g.block ? ", and hold up to " + block(c.to) + ", which it last counted to" : "") + ".";
 }
 
 async function readStats() {
@@ -598,11 +622,7 @@ function drawIndex() {
     "the asset, plus the asset's side of each graduated launch's locked pool position at the pool's price; positions others " +
     "add to those pools are not counted.");
   if (S.stats) {
-    const g = S.stats.generatedAt || {};
-    // THE FILE IS WRITTEN ONLY WHEN ITS NUMBERS CHANGE (index-history.ts), so
-    // its block is when they last changed, not when the chain was last read.
-    notes.push(VOLUME_WORDS + (Number.isSafeInteger(g.block) ? " The index's figures last changed at block " +
-      g.block.toLocaleString("en-US") + (Number.isSafeInteger(g.timestamp) ? " (" + utc(g.timestamp) + ")" : "") + "." : ""));
+    notes.push(VOLUME_WORDS + indexWords());
   } else if (S.stats === null) {
     notes.push("Volume: Curb's index could not be read just now, so no volume is shown.");
   }
@@ -674,9 +694,7 @@ function drawAsset() {
     "holds of " + display(a) + ", plus its side of each graduated launch's locked pool position at the pool's price; positions " +
     "others add to those pools are not counted.");
   if (S.stats) {
-    const g = S.stats.generatedAt || {};
-    notes.push(VOLUME_WORDS + (Number.isSafeInteger(g.block) ? " The index's figures last changed at block " +
-      g.block.toLocaleString("en-US") + (Number.isSafeInteger(g.timestamp) ? " (" + utc(g.timestamp) + ")" : "") + "." : ""));
+    notes.push(VOLUME_WORDS + indexWords());
   }
   $("mkAssetNotes").replaceChildren(...notes.map((t) => el("li", "", t)));
   const msg = $("mkAssetMsg");
@@ -960,6 +978,7 @@ async function boot() {
   if (S.asset) loadHistory(S.asset, S.days);
   readChain().then((c) => { S.chain = c; redraw(); });
   readStats().then((j) => { S.stats = j; redraw(); });
+  readCounted().then((c) => { S.counted = c; if (c) redraw(); });
 }
 
 // FOR THE BROWSER TESTS: what the page drew its figures from, so a test can
