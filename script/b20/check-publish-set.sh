@@ -58,8 +58,8 @@ FORBIDDEN_DIRS="e2e test-results playwright-report node_modules"
 # them sends nothing the gate holds), and what AI agents read (web/llms.txt,
 # web/agents/) with the rules the launch form fills a link by (web/prefill.js).
 # And what other sites use: the SDK (web/curb-sdk.js) and the embeds (web/embed/);
-# and the two functions behind a token link's preview.
-REQUIRED="browse.html 404.html config.js topbar.js app.html sharing.html vercel.json _headers _redirects og.png region.js region.json region-us.json region-unknown.json prefill.js llms.txt agents/curb.md agents/SKILL.md agents/deployment.json curb-sdk.js embed/card.html embed/launch-button.html api/token-card.mjs api/token-image.mjs api/_lib/preview.mjs api/_lib/draw.mjs"
+# what search engines read; and the two functions behind a token link's preview.
+REQUIRED="browse.html 404.html config.js topbar.js app.html sharing.html vercel.json _headers _redirects og.png region.js region.json region-us.json region-unknown.json prefill.js llms.txt agents/curb.md agents/SKILL.md agents/deployment.json curb-sdk.js embed/card.html embed/launch-button.html robots.txt sitemap.xml api/token-card.mjs api/token-image.mjs api/_lib/preview.mjs api/_lib/draw.mjs"
 
 fails=0
 fail() { echo "FAIL  $*"; fails=$((fails + 1)); }

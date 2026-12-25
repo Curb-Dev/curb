@@ -24,6 +24,24 @@
 const host = document.getElementById("siteBar");
 if (!host) return;
 
+// THE ADDRESS SEARCH ENGINES KEEP FOR THIS PAGE. A page whose query means
+// nothing names its own in its head. The others get theirs here, off the path,
+// and only when there is no query: a phone's Share button and its bookmarks
+// take a page's canonical address over the one in the bar, so on
+// /creator?a=0x..., a filtered list or a filled-in launch form it would drop
+// what the link is for.
+if (!location.search && !document.querySelector('link[rel="canonical"]')) {
+  const at = location.pathname.replace(/\.html$/, "").toLowerCase();
+  const own = /^\/(?:token\/0x[0-9a-f]{40}|markets\/[a-z0-9]{1,12}|launchpad|markets|creator|portfolio|migrate)$/;
+  const page = own.test(at) ? at : { "/": "/", "/launches": "/", "/browse": "/", "/app": "/launchpad" }[at];
+  if (page) {
+    const link = document.createElement("link");
+    link.rel = "canonical";
+    link.href = "https://curbfun.xyz" + page;
+    document.head.append(link);
+  }
+}
+
 // THE BAR'S OWN STORE, holding two things: whether the person chose Disconnect
 // (`hidden`), and which wallet they connected with (`wallet`: "6963:<rdns>",
 // "legacy" or "walletconnect" - see "the wallets" below). A new key -

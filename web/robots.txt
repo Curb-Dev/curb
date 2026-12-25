@@ -1,0 +1,6 @@
+# Everything here may be read and listed. Preview crawlers obey this file too:
+# a rule against /token-image/ or /api/ would take the picture off posted links.
+User-agent: *
+Allow: /
+
+Sitemap: https://curbfun.xyz/sitemap.xml

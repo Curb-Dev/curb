@@ -4,6 +4,9 @@
     "api/token-card.mjs": { "maxDuration": 15, "includeFiles": "{app.html,config.js,agents/deployment.json}" },
     "api/token-image.mjs": { "maxDuration": 15, "includeFiles": "{config.js,agents/deployment.json,api/_lib/vendor/**}" }
   },
+  "redirects": [
+    { "source": "/((?!curb-sdk\\.js$|llms\\.txt$|agents/|sharing/\\d).*)", "has": [{ "type": "host", "value": "www\\.curbfun\\.xyz" }], "destination": "https://curbfun.xyz/$1", "permanent": true }
+  ],
   "rewrites": [
     { "source": "/", "destination": "/browse.html" },
     { "source": "/token/:address(0x[0-9a-fA-F]{40})", "has": [{ "type": "header", "key": "user-agent", "value": ".*(?:Twitterbot|TelegramBot|facebookexternalhit|Facebot|Discordbot|Slackbot|WhatsApp/|LinkedInBot|SkypeUriPreview|redditbot|Pinterestbot|vkShare|Embedly|Iframely).*" }], "missing": [{ "type": "query", "key": "address" }], "destination": "/api/token-card?address=:address" },
