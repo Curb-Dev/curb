@@ -70,10 +70,10 @@ and the contract it goes to - would be that endpoint's word. To send, open the p
 
 ## How a launch works
 
-Every launch starts on its own bonding curve, priced in its paired asset, at a market cap of about $4,000. About
-73% of the supply, roughly 730,000,000 tokens, is for sale on the curve. The price starts low, rises with every
-buy and falls with every sale. When the last of those tokens is sold, the price is about 14 times where it
-started, a market cap of about $55,000, and the curve holds its graduation threshold.
+Every launch starts on its own bonding curve, priced in its paired asset. On the ETH pair it starts at a market cap
+of about 1.65 ETH. About 73% of the supply, roughly 730,000,000 tokens, is for sale on the curve. The price starts
+low, rises with every buy and falls with every sale. When the last of those tokens is sold, the price is about 14
+times where it started, a market cap of about 22.7 ETH on the ETH pair, and the curve holds its graduation threshold.
 
 Then the launch graduates, normally in the same transaction:
 
@@ -117,8 +117,9 @@ it sets the graduation threshold. The choice is permanent.
 | TSLAc | Tokenized stock | 31.5 TSLAc |
 
 The thresholds were set in October 2026 prices, and MSTRc, SNDKc and TSLAc's in November 2026 prices, so that
-every launch starts at about $4,000 and graduates at about $55,000, whatever it is paired with. Each is fixed in its
-own units, so in dollars they drift apart as prices move.
+every launch started at about $4,000 and graduated at about $55,000 at those prices, whatever it was paired with.
+Each is fixed in its own units, so in dollars the pairs drift apart as prices move. The launch form shows the
+starting market cap and the amount raised to graduate in dollars at the current price of the pair you pick.
 
 The site no longer offers AERO for new launches. AERO moved to a new token contract in November 2026, and CURB's
 AERO pair (graduation threshold 11,600 AERO) uses the old one: a pair's asset can never be changed. No launch used

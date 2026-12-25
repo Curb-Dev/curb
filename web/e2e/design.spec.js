@@ -238,6 +238,61 @@ test("market CTA and docs underlines use the brand edge", async ({ page }) => {
   await expect(page.locator(".prose a").first()).toHaveCSS("text-decoration-color", "rgba(255, 174, 41, 0.42)");
 });
 
+/// THE DOCS' DOLLARS ARE TODAY'S. docs.md gives the ETH pair's start and its
+/// graduation in ETH; the page works the dollars out from ETH / USD on each
+/// visit, through the site's own endpoint alone, and without a price it prints
+/// no dollar line rather than an old one.
+test("the docs give the ETH pair's start and graduation in dollars at the current price", async ({ page }) => {
+  const feed = assets.find((a) => a.symbol === "WETH").usdFeed;
+  const at = Date.UTC(2026, 11, 26, 9, 5) / 1000;
+  let price = 1600, name = feed.description, refused = 0;
+  const elsewhere = [];
+  page.on("request", (r) => { if (r.method() === "POST" && !r.url().startsWith(site.rpc)) elsewhere.push(r.url()); });
+  await page.route(site.rpc + "/**", (route) => {
+    const m = route.request().postDataJSON(), call = m.method === "eth_call" ? m.params[0] : {};
+    if (String(call.to).toLowerCase() !== feed.address.toLowerCase()) return route.fallback();
+    const headers = { "access-control-allow-origin": "*" };
+    if (refused > 0) { refused--; return route.fulfill({ headers, json: { jsonrpc: "2.0", id: m.id, error: { code: -32005, message: "limit" } } }); }
+    const result = { "0x7284e416": abiString(name), "0x313ce567": "0x" + word(8),
+      "0xfeaf968c": "0x" + [1, price * 1e8, at, at, 1].map(word).join("") }[call.data.slice(0, 10)];
+    return route.fulfill({ headers, json: { jsonrpc: "2.0", id: m.id, result } });
+  });
+  const para = page.locator("#how-a-launch-works + p"), line = page.locator("#docLive");
+
+  // THE AMOUNTS IN ETH: the graduation is what the curve's own arithmetic gives
+  // from the start and the pair's threshold.
+  await page.goto("/docs");
+  await expect(para).toContainText("starts at a market cap of about 1.65 ETH");
+  const threshold = Number(assets.find((a) => a.symbol === "WETH").graduationThresholdUnits);
+  await expect(para).toContainText("a market cap of about " + ((1.65 + threshold) ** 2 / 1.65).toFixed(1) + " ETH");
+  await expect(para).not.toContainText("$");
+
+  await expect(line).toHaveText("In dollars now, on the ETH pair: starts at about $2,640 and graduates at about $36,300, " +
+    "with ETH at $1,600 (Chainlink, 26 December at 09:05 UTC).");
+  expect(await line.evaluate((e) => e.previousElementSibling.textContent)).toBe(await para.textContent());
+
+  // ANOTHER PRICE, OTHER DOLLARS - after a first round of reads the endpoint refused.
+  price = 3000;
+  refused = 3;
+  await page.goto("/docs");
+  await expect(line).toContainText("starts at about $4,950 and graduates at about $68,100, with ETH at $3,000", { timeout: 10_000 });
+  expect(refused).toBe(0);
+
+  // A LINK'S OWN ENDPOINT IS NEVER ASKED FOR THE PRICE.
+  await page.goto("/docs?" + new URLSearchParams({ rpc: "http://127.0.0.1:9/", lens: addr(2) }));
+  await expect(line).toContainText("with ETH at $3,000");
+  expect(elsewhere).toEqual([]);
+
+  // A FEED THAT IS NOT ETH / USD: no dollars, and the page as it was.
+  name = "BTC / USD";
+  const asked = page.waitForResponse((r) => r.url().startsWith(site.rpc) && (r.request().postData() || "").includes("0xfeaf968c"));
+  await page.goto("/docs");
+  await asked;
+  await page.waitForTimeout(300);
+  await expect(para).toContainText("1.65 ETH");
+  await expect(line).toHaveCount(0);
+});
+
 test("terms stay readable at desktop and phone widths", async ({ page }) => {
   await page.goto("/terms");
   for (const width of [1440, 375]) {

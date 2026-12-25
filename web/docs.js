@@ -610,6 +610,54 @@
       var links = buildToc(shown);
       watch(shown, links);
       jumpToHash();
+      livePrice();
+    }
+
+    // THE ETH PAIR IN DOLLARS, NOW. docs.md gives a launch's start and its
+    // graduation in ETH, which never change; in dollars they move with ETH, and
+    // the "$4,000" and "$55,000" this page used to print were out by a third
+    // within two months. So the line is worked out on each visit: the two
+    // amounts are read off the paragraph itself, so the words and the dollars
+    // cannot disagree, and the price is Chainlink's ETH / USD (prices.js).
+    // THROUGH THE SITE'S OWN ENDPOINT ONLY, never a link's ?rpc=, which could
+    // answer any price. No answer, no line: the ETH amounts stand by themselves.
+    function livePrice() {
+      var Prices = window.CurbPrices;
+      var bar = window.CurbBar;
+      var head = document.getElementById("how-a-launch-works");
+      var para = head && head.nextElementSibling;
+      if (!Prices || !bar || !para || para.tagName !== "P") return;
+      var eth = (para.textContent.match(/about\s+[\d.]+\s+ETH/g) || []).map(function (s) { return Number(s.split(/\s+/)[1]); });
+      var url = String(bar.site().defaultRpc || "").trim();
+      if (eth.length !== 2 || !url) return;
+      function call(to, data) {
+        return window.fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: to, data: data }, "latest"] })
+        }).then(function (r) { return r.json(); }).then(function (body) {
+          if (!body || typeof body.result !== "string") throw new Error("the endpoint did not answer the read");
+          return body.result;
+        });
+      }
+      function ask(again) {
+        return Prices.usdPerQuote({ call: call, quote: Prices.WETH, decimals: 18 }).then(function (r) {
+          if (r.per || !r.failed || !again) return r;
+          return new Promise(function (done) { setTimeout(done, 2000); }).then(function () { return ask(false); });
+        });
+      }
+      ask(true).then(function (r) {
+        if (!r.per) return;
+        var usd = function (n) { return "$" + Number(n.toPrecision(3)).toLocaleString("en-US"); };
+        var at = new Date(r.updatedAt * 1000).toLocaleString("en-GB",
+          { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+        var line = el("p", "docLive");
+        line.id = "docLive";
+        line.textContent = "In dollars now, on the ETH pair: starts at about " + usd(eth[0] * r.per) +
+          " and graduates at about " + usd(eth[1] * r.per) + ", with ETH at $" +
+          Math.round(r.per).toLocaleString("en-US") + " (Chainlink, " + at + " UTC).";
+        para.parentNode.insertBefore(line, para.nextSibling);
+      }).catch(function () { /* the ETH amounts stand by themselves */ });
     }
 
     function fail(err) {
