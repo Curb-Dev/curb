@@ -5,7 +5,7 @@ description: Read CURB token launches on Base and hand the person a curbfun.xyz 
 
 # CURB
 
-CURB (https://curbfun.xyz) is a token launchpad on Base. A launch is paired with one of 17 assets (ETH, USDC, VIRTUAL, tokenized stocks such as NVDAc, and more), launching is free, its liquidity is locked forever, and its creator can give the creator tax to the launch's holders: paid in the paired asset and sent to them, no claim needed.
+CURB (https://curbfun.xyz) is a token launchpad on Base. A launch is paired with one of 16 assets (ETH, USDC, VIRTUAL, tokenized stocks such as NVDAc, and more), launching is free, its liquidity is locked forever, and its creator can give the creator tax to the launch's holders: paid in the paired asset and sent to them, no claim needed.
 
 The full guide, with every endpoint and field, is https://curbfun.xyz/agents/curb.md. Read it before answering anything this file does not cover.
 

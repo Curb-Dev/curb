@@ -40,7 +40,8 @@ function units(raw: string, decimals: number): string {
 
 /** A1's rule for the hidden marks, on any config.js and deployment.json. */
 function hiddenMarksAgree(site: any, d: any): string | null {
-  const hidden = (site.hiddenFactories || []).map(lc);
+  // Hidden in an incident, or closed to new launches: not offered either way.
+  const hidden = [...(site.hiddenFactories || []), ...(site.closedFactories || [])].map(lc);
   const factories = (site.factories || []).map(lc);
   for (const f of hidden) if (!factories.includes(f)) return `hidden factory ${f} is not one of config.js's factories`;
   for (const a of d.assets) {
@@ -52,7 +53,7 @@ function hiddenMarksAgree(site: any, d: any): string | null {
 /** A copy of config.js and deployment.json with nothing hidden: where A1
  *  shows its rule by example, whatever an incident hides in the real files. */
 const unhidden = (site: any, d: any) => ({
-  site: { ...site, hiddenFactories: [] },
+  site: { ...site, hiddenFactories: [], closedFactories: [] },
   d: { ...d, assets: d.assets.map((a: any) => ({ ...a, hidden: false })) },
 });
 
@@ -80,6 +81,10 @@ function checkA1(site: any, d: any): void {
   const marked = { ...c.d, assets: c.d.assets.map((a: any) => (a === nvda ? { ...a, hidden: true } : a)) };
   assert.equal(hiddenMarksAgree(incident, marked), null);
   assert.match(String(hiddenMarksAgree(c.site, marked)), /^NVDAc: hidden is true, config.js offers it$/);
+  // CLOSED TO NEW LAUNCHES is marked the same way: agents offer neither.
+  const closed = { ...c.site, closedFactories: [nvda.factory] };
+  assert.match(String(hiddenMarksAgree(closed, c.d)), /^NVDAc: hidden is false, config.js hides it$/);
+  assert.equal(hiddenMarksAgree(closed, marked), null);
   assert.match(String(hiddenMarksAgree({ ...c.site, hiddenFactories: ['0x' + '12'.repeat(20)] }, c.d)), /is not one of config\.js's factories/);
   // AND THE CONTRACTS AS ADDRESSES.txt RECORDS THEM.
   const book = readFileSync(join(REPO, 'ADDRESSES.txt'), 'utf8');
@@ -294,7 +299,7 @@ function checkA8(site: any, d: any): void {
   // a launch, step 1) and the form fills nothing from it, so there is nothing
   // to check; A1 says whether the two files agree that it is hidden.
   const nvda = d.assets.find((a: any) => a.symbol === 'NVDAc');
-  const hidden = nvda.hidden || (site.hiddenFactories || []).map(lc).includes(nvda.factory);
+  const hidden = nvda.hidden || [...(site.hiddenFactories || []), ...(site.closedFactories || [])].map(lc).includes(nvda.factory);
   if (!hidden) {
     const link = new URL(nvda.launchUrl + EXAMPLE);
     const r = box.window.CurbPrefill.parse(link.searchParams, { production: true, tokenView: false, formThere: true, readsSitePair: true,

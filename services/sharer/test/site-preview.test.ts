@@ -157,6 +157,7 @@ test("a launch's link names it, its symbol and its paired asset, and shows its o
 });
 
 test('every paired asset is named as the site names it, and only a stock carries the words on shares', async () => {
+  // ONE CLOSED TO NEW LAUNCHES TOO: its launches are shown, so their links are.
   for (const a of D.assets) {
     const t = token();
     reply = live({ [t]: { quote: a.token } });

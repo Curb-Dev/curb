@@ -703,6 +703,34 @@ test("a hidden factory leaves the create form's choices, and its launches the gr
   await expect(page.locator("#tvHidden")).toContainText("Curb no longer lists this launch", { timeout: 30_000 });
 });
 
+test("a factory closed to new launches leaves the create form's choices, and its launches stay on every list", async ({ page }) => {
+  const all = await factories();
+  await useConfig(page, { closedFactories: [STATE.other.factory] });
+
+  await page.goto("/app.html");
+  await expect.poll(() => page.locator("#quotePick option").evaluateAll((os) => os.filter((o) => o.value).length),
+    { timeout: 30_000 }).toBe(all.length - 1);
+  expect(await page.locator("#quotePick option").evaluateAll((os) => os.map((o) => o.value.toLowerCase()))).not.toContain(MAKER);
+
+  await page.goto("/");
+  await allLoaded(page);
+  await expect(cardFor(page, TOKEN)).toHaveCount(1);
+  await expect(page.locator("#heroCard")).toHaveAttribute("data-token", TOKEN, { timeout: 20_000 });
+  // NOTHING IS HIDDEN, so no list asks the chain who made each launch, and none
+  // is left out because that read failed.
+  expect(await page.evaluate(() => [window.CurbBar.incident.any(), window.CurbBar.site().closedFactories.length])).toEqual([false, 1]);
+  await page.click("#barSearch");
+  await expect(page.locator("#cbSscope")).toContainText("Searches all", { timeout: 20_000 });
+  await page.fill("#cbSq", TOKEN.slice(0, 10));
+  await expect(page.locator(`#cbSresults .cbHit[data-token="${TOKEN}" i]`)).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  await page.goto("/token/" + STATE.token);
+  await expect(page.locator("#tvStatus")).not.toHaveText("—", { timeout: 30_000 });
+  await page.waitForTimeout(1000);
+  await expect(page.locator("#tvHidden")).toHaveCount(0);
+});
+
 test("with nothing hidden, the same launch is on the grid, in the hero and in the search, and its page says nothing", async ({ page }) => {
   await useConfig(page, {});
   await page.goto("/");

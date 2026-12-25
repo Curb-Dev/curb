@@ -446,7 +446,10 @@ const STORE = "curb.app.v1";
 /// a local node and no lens, as before config.js.
 const SITE = window.CurbBar && window.CurbBar.site ? window.CurbBar.site()
   : { chainId: 8453, rpc: "", registry: "", defaultRpc: "http://127.0.0.1:8546", defaultLens: "", factories: [],
-      hiddenFactories: [] };
+      hiddenFactories: [], closedFactories: [] };
+/// The factories no new launch is offered on: hidden, or closed to new launches
+/// (config.js hiddenFactories, closedFactories). What factoryHidden answers.
+const NOT_OFFERED = (SITE.hiddenFactories || []).concat(SITE.closedFactories || []);
 const DEFAULT_RPC = SITE.defaultRpc;
 const DEFAULT_LENS = isAddr(SITE.defaultLens) ? SITE.defaultLens : "";
 /// Whether an endpoint and a lens are exactly the built-in pair (only a
@@ -458,7 +461,7 @@ const isDefaultPair = (rpc, lens) =>
 /// (initFeesPanel) - whatever a link names - and the create form starts empty
 /// (init). Without a lens - a fork, the browser tests - the page is as it was.
 const PRODUCTION = !!DEFAULT_LENS;
-/// A factory the site no longer offers (config.js hiddenFactories).
+/// A factory the site no longer offers (config.js hiddenFactories, closedFactories).
 const factoryHidden = (f) => !!(window.CurbBar && window.CurbBar.incident && window.CurbBar.incident.factoryHidden(f));
 
 /// THIS URL'S QUERY, WITH A RESTATED BUILT-IN PAIR TAKEN OUT. A link whose
@@ -884,7 +887,7 @@ function loadCfg() {
   mixedEndpoint = window.CurbPrefill
     ? window.CurbPrefill.halfLink({
       production: PRODUCTION, restatesSaved, namesWhat, rpcNamed: namesWhere, lensNamed: !!q.get("lens"),
-      factories: q.getAll("factory"), siteFactories: SITE.factories || [], hiddenFactories: SITE.hiddenFactories || [],
+      factories: q.getAll("factory"), siteFactories: SITE.factories || [], hiddenFactories: NOT_OFFERED,
       readsSitePair: readsSitePair(),
     })
     : !restatesSaved && ((namesWhat && !namesWhere) || (namesWhere && !namesWhat));
@@ -10118,7 +10121,7 @@ function applyPrefill(q) {
   if (!window.CurbPrefill) return;
   const o = {
     production: PRODUCTION, tokenView: TOKEN_VIEW, formThere: !!$("create-launch"), readsSitePair: readsSitePair(),
-    siteFactories: SITE.factories || [], hiddenFactories: SITE.hiddenFactories || [],
+    siteFactories: SITE.factories || [], hiddenFactories: NOT_OFFERED,
     nameMax: NAME_MAX, symbolMax: SYMBOL_MAX, taxMinBps: Number(TAX_MIN_BPS), taxMaxBps: Number(TAX_MAX_BPS),
   };
   const r = window.CurbPrefill.parse(q, o);
@@ -10262,7 +10265,7 @@ function launchLinkNow() {
     tax: ($("nTax").value || "").trim(),
     earn: shareWanted() ? "holders" : "you",
   }, {
-    siteFactories: SITE.factories || [], hiddenFactories: SITE.hiddenFactories || [],
+    siteFactories: SITE.factories || [], hiddenFactories: NOT_OFFERED,
     nameMax: NAME_MAX, symbolMax: SYMBOL_MAX, taxMinBps: Number(TAX_MIN_BPS), taxMaxBps: Number(TAX_MAX_BPS),
   });
 }

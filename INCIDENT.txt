@@ -123,6 +123,12 @@ THE LEVERS, AND THE LIMIT OF EACH
                            asset again
       cannot               stop anyone launching on that factory directly, or
                            trading what exists
+    closedFactories        NOT AN INCIDENT SWITCH: takes a paired asset out of
+                           the create form, the markets and what agents offer
+                           (with the same "hidden": true in deployment.json),
+                           and leaves the launches on it in every list. For an
+                           asset no longer worth offering. During an incident
+                           use hiddenFactories, whatever is in this one
     featured               the only launches a ?featured= link may put in the
                            front page's card; a link naming any other launch
                            is ignored. Take a launch out to stop such links

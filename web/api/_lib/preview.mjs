@@ -258,7 +258,9 @@ async function read(token) {
   if (!record) return null;
   const quote = addressAt(record, 1);
   const asset = DEPLOYMENT.assets.find((a) => a.token === quote);
-  if (!asset || asset.hidden || off.factories.includes(asset.factory)) return null;
+  // HIDDEN BY config.js ALONE. The file's own "hidden" also marks an asset only
+  // closed to new launches (closedFactories), whose launches the site still shows.
+  if (!asset || off.factories.includes(asset.factory)) return null;
   const launch = {
     token,
     name: cleanText(text(name), 48),

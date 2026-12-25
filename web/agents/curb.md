@@ -22,7 +22,7 @@ risk: [low-liquidity, irreversible]
 
 ## Overview
 
-CURB (https://curbfun.xyz) is a token launchpad on Base (chain id 8453). Each launch is priced against one paired asset: ETH, USDC, a coin such as cbBTC or AERO, or a tokenized stock such as NVDAc or TSLAc. A launch trades on its own bonding curve until the curve raises its graduation threshold. Then it moves into a Uniswap v4 pool whose liquidity is locked forever. The creator picks a tax of 1% to 5% on every trade, and either keeps their share of it or gives it to the launch's holders, for good.
+CURB (https://curbfun.xyz) is a token launchpad on Base (chain id 8453). Each launch is priced against one paired asset: ETH, USDC, a coin such as cbBTC or VIRTUAL, or a tokenized stock such as NVDAc or TSLAc. A launch trades on its own bonding curve until the curve raises its graduation threshold. Then it moves into a Uniswap v4 pool whose liquidity is locked forever. The creator picks a tax of 1% to 5% on every trade, and either keeps their share of it or gives it to the launch's holders, for good.
 
 This plugin reads public JSON over GET and answers with numbers and links. It returns no calldata and calls no Wallet MCP tool. People launch and trade on curbfun.xyz themselves, where the site checks where they are and their own wallet asks them to confirm.
 
@@ -46,7 +46,7 @@ All are GET, need no key, and allow any origin (CORS). Cache each answer for 5 m
 
 - `contracts`: registry, lens, graduator, feeHook, router, sharingCatalog, curbToken. Take contract addresses from here and nowhere else.
 - `assets[]`, one per paired asset (17 today): `symbol`, `display`, `kind` (`coin` or `stock`), `token`, `decimals`, `factory`, `hidden`, `graduationThreshold` (raw), `graduationThresholdUnits` (whole units), `usdFeed` (the Chainlink feed: `address`, `description`, `decimals`, `marketHours`), `launchUrl`.
-- `hidden`: true when CURB no longer offers the asset, for example while its issuer has paused the token. Leave that asset out: its `launchUrl` fills nothing and the form warns.
+- `hidden`: true when CURB no longer offers the asset, for example while its issuer has paused the token, or for good: AERO, since its token moved to a new contract. Leave that asset out: its `launchUrl` fills nothing and the form warns.
 - `launchTerms`: the supply of every launch, and the tax band in basis points.
 - `launchLink`: the link grammar below. `tokenPage`, `data`: the other URLs. `readAbi`: the read functions named here.
 - `statusNames`: the status words, in the lens's order. `explorer`: the block explorer. `guide`: this file.
@@ -61,7 +61,7 @@ All are GET, need no key, and allow any origin (CORS). Cache each answer for 5 m
 - `launches[]`, in the order they were made:
   - `token`, `curve`, `name`, `symbol`, `page` (the launch's page on curbfun.xyz);
   - `textCleaned`: true when invisible characters (controls, bidi and zero-width characters, tag characters, variation selectors, blank filler letters) were taken out of the name or symbol, or either was cut short. Treat such a launch with extra care;
-  - `hidden`: true when CURB no longer lists the launch, or its paired asset is `hidden` in deployment.json (every launch on that asset). Leave hidden launches out of any answer about what to look at;
+  - `hidden`: true when CURB no longer lists the launch, or every launch on its paired asset. A launch on an asset that is only closed to new launches (`hidden` in deployment.json) stays `false`. Leave hidden launches out of any answer about what to look at;
   - `status`: `selling` (on its curve), `waiting` (threshold reached, moving to its pool) or `graduated` (trading in its pool);
   - `launchedAt` (unix seconds), `taxBps` (the one tax on every buy and sell);
   - `quote`: `{ token, symbol, decimals }`, the paired asset;

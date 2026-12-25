@@ -135,7 +135,7 @@
       "token": "0x940181a94a35a4569e4529a3cdfb74e38fd98631",
       "decimals": 18,
       "factory": "0xcc289d77e27302e6939866182ec04a68e0b7084c",
-      "hidden": false,
+      "hidden": true,
       "graduationThreshold": "11600000000000000000000",
       "graduationThresholdUnits": "11600",
       "usdFeed": {

@@ -450,6 +450,17 @@ test("P9: a hidden factory link is not a launch choice: it still warns and fills
   await close(p);
 });
 
+test("P9b: a link to a factory closed to new launches fills nothing either, and the form does not offer it", async () => {
+  const STOCKF = await factoryFor(NVDAC);
+  const p = await newPage({ config: { closedFactories: [STOCKF] } });
+  await openForm(p, { factory: STOCKF, name: "Closed", symbol: "CLO" });
+  await expect(p.locator("#linkWarn")).toContainText(HALF, { timeout: 20_000 });
+  await expect(p.locator("#nName")).toHaveValue("");
+  await expect(p.locator("#nSymbol")).toHaveValue("");
+  expect(await noteText(p)).toContain(NOT_OFFERED);
+  await close(p);
+});
+
 // ================================================================== P10
 test("P10: a link that also names an endpoint, a lens or a launch fills nothing", async () => {
   const WETHF = await factoryFor(WETH);

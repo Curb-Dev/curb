@@ -3,7 +3,7 @@
 # CURB documentation
 
 CURB is a token launchpad on Base. Anyone can launch a coin priced against ETH, USDC, another coin such as cbBTC
-or AERO, or a tokenized stock such as NVDAc. Each launch trades on its own bonding curve until it raises its
+or VIRTUAL, or a tokenized stock such as NVDAc. Each launch trades on its own bonding curve until it raises its
 graduation threshold, then moves into a Uniswap v4 pool whose liquidity is locked forever. The creator picks
 a trading tax of 1% to 5%; the platform takes a share of it (0.50% at deployment) and the creator keeps the rest -
 or gives it to the launch's holders, for good.
@@ -103,7 +103,6 @@ it sets the graduation threshold. The choice is permanent.
 | USDC | Circle's dollar stablecoin | 10,800 USDC |
 | cbBTC | Coinbase-wrapped BTC | 0.132 cbBTC |
 | VIRTUAL | Virtuals Protocol's token | 16,100 VIRTUAL |
-| AERO | Aerodrome's token | 11,600 AERO |
 | cbXRP | Coinbase-wrapped XRP | 8,150 cbXRP |
 | cbZEC | Coinbase-wrapped ZEC | 8.74 cbZEC |
 | NVDAc | Tokenized stock | 50 NVDAc |
@@ -120,6 +119,11 @@ it sets the graduation threshold. The choice is permanent.
 The thresholds were set in October 2026 prices, and MSTRc, SNDKc and TSLAc's in November 2026 prices, so that
 every launch starts at about $4,000 and graduates at about $55,000, whatever it is paired with. Each is fixed in its
 own units, so in dollars they drift apart as prices move.
+
+The site no longer offers AERO for new launches. AERO moved to a new token contract in November 2026, and CURB's
+AERO pair (graduation threshold 11,600 AERO) uses the old one: a pair's asset can never be changed. No launch used
+it when it was withdrawn on 26 December 2026. Its factory stays in the registry, and nothing on chain stops anyone
+from launching on it directly.
 
 A launch is only as easy to trade as its paired asset: if the asset is hard to buy or sell, so is the launch, and
 a launch on a thin asset may never reach its threshold. Paying ETH on a pair that is not ETH buys the asset
@@ -791,7 +795,7 @@ These tokens are issued by others, not by CURB.
 | USDC | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
 | cbBTC | `0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf` |
 | VIRTUAL | `0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b` |
-| AERO | `0x940181a94A35A4569E4529A3CDfB74e38FD98631` |
+| AERO (the old token, not offered for new launches) | `0x940181a94A35A4569E4529A3CDfB74e38FD98631` |
 | cbXRP | `0xcb585250f852C6c6bf90434AB21A00f02833a4af` |
 | cbZEC | `0xB2000000000000000000008501b13360000cb2EC` |
 | NVDAc | `0xb20000000000000000000078ee7ce2fE4908108C` |

@@ -72,6 +72,7 @@ const SITE = (() => {
     featured: addrs(s.featured),
     banner: typeof s.banner === "string" ? s.banner.replace(/\s+/g, " ").trim().slice(0, 400) : "",
     hiddenFactories: addrs(s.hiddenFactories),
+    closedFactories: addrs(s.closedFactories),
     hiddenLaunches: addrs(s.hiddenLaunches),
     // The Reown project id: 32 hex characters, or "" (WalletConnect off).
     walletConnect: /^[0-9a-f]{32}$/i.test(String(s.walletConnectProjectId || "").trim())
@@ -1367,6 +1368,10 @@ else setupNotices();
 //   search.js  the search (launchHidden)
 //   token.js   the notice on a hidden launch's own page (launchHidden)
 const hiddenFactories = new Set(SITE.hiddenFactories);
+/// OFFERED FOR NO NEW LAUNCH: the hidden ones and config.js's closedFactories.
+/// Only what a launch can be made on; the launches on a closed one stay listed,
+/// so nothing below that decides a launch asks this.
+const notOffered = new Set([...SITE.hiddenFactories, ...SITE.closedFactories]);
 const hiddenLaunches = new Set(SITE.hiddenLaunches);
 
 let callSeq = 0;
@@ -1452,7 +1457,7 @@ const incident = Object.freeze({
   banner: SITE.banner,
   /// Whether anything at all is hidden - so a page with nothing hidden reads nothing more.
   any: () => hiddenFactories.size > 0 || hiddenLaunches.size > 0,
-  factoryHidden: (factory) => hiddenFactories.has(lower(factory)),
+  factoryHidden: (factory) => notOffered.has(lower(factory)),
   /// Named in hiddenLaunches: the part that needs no read.
   launchNamed: (token) => hiddenLaunches.has(lower(token)),
   launchHidden,
@@ -1554,7 +1559,7 @@ window.CurbBar = {
   withConfig,
   /// web/config.js as read (see SITE above), with the built-in pair a visit
   /// with no link and nothing saved reads.
-  site: () => ({ ...SITE, factories: SITE.factories.slice(), hiddenFactories: SITE.hiddenFactories.slice(),
+  site: () => ({ ...SITE, factories: SITE.factories.slice(), hiddenFactories: SITE.hiddenFactories.slice(), closedFactories: SITE.closedFactories.slice(),
     hiddenLaunches: SITE.hiddenLaunches.slice(), featured: SITE.featured.slice(),
     defaultRpc: DEFAULT_RPC, defaultLens: DEFAULT_LENS }),
   /// The line under the bar about the endpoint a page reads (see endpointNotice).

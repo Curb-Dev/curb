@@ -87,6 +87,16 @@
 //                    pages say so
 // A token page still opens, and still trades and claims: holders of a hidden
 // launch must be able to leave it.
+//
+// AN ASSET NO NEW LAUNCH IS OFFERED ON, with nothing wrong with the launches
+// already on it:
+//   closedFactories  factories left out of the create form's asset choices and,
+//                    by "hidden": true in web/agents/deployment.json in the same
+//                    commit, of the markets, the asset strip and what agents
+//                    offer. NOT THE HALT ABOVE: their launches stay in every
+//                    list, and no page reads the chain for it. (While a factory
+//                    is in hiddenFactories, every list asks the chain who made
+//                    each launch and leaves out one it cannot place.)
 window.CURB_SITE = {
   chainId: 8453,
   rpc: "https://base-mainnet.g.alchemy.com/v2/alch_pHLEFLyKJGS9aGggDpuTQ",
@@ -117,6 +127,11 @@ window.CURB_SITE = {
   featured: [],
   banner: "",
   hiddenFactories: [],
+  closedFactories: [
+    // AERO, 2026-12-26: AERO moved to a new token contract in November 2026, and
+    // this factory's paired asset, fixed for good, is the old one.
+    "0xCc289D77E27302e6939866182eC04A68E0B7084C",
+  ],
   hiddenLaunches: [],
   // Reown project "Curb", domain allowlist https://curbfun.xyz (22 October 2026).
   walletConnectProjectId: "787903628162d134681e13e3518a017d",
