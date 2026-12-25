@@ -302,8 +302,8 @@ FOR AI AGENTS - web/prefill.js, web/llms.txt, web/agents/
   (integration http-api, chains [], submission none). agents/deployment.json
   (curb.deployment/1): the contracts, the 17 paired assets with their factory,
   decimals, graduation threshold and Chainlink feed, a launch link each, and
-  hidden (true exactly for config.js's hiddenFactories: INCIDENT.txt says to
-  set both). Static: everything in it is immutable on chain or written in
+  hidden (true exactly for config.js's hiddenFactories and closedFactories:
+  INCIDENT.txt says to set both). Static: everything in it is immutable on chain or written in
   config.js.
   services/sharer/test/site-agents.test.ts holds it and the guides to
   config.js, prices.js, app.js and prefill.js; script/b20/check-agent-

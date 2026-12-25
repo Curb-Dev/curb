@@ -256,6 +256,12 @@ test('U6: nothing is filled when the link names rpc, lens or token, an unlisted,
   // nothing is not told that nothing was filled.
   assert.equal(said({ rpc: 'https://other.example', lens: OTHER }), '');
   assert.equal(said({ factory: OTHER }), '');
+  // BUT ONE OF THE SITE'S OWN THAT IT NO LONGER OFFERS IS SAID, alone too: the
+  // form stands on another asset than the link was for.
+  const CLOSED = 'This link names a paired asset this site no longer offers for new launches, so nothing from it was filled in. Pick an asset below.';
+  assert.equal(said({ factory: HIDDEN }), CLOSED);
+  assert.equal(said({ ...fill, factory: HIDDEN }), CLOSED);
+  assert.deepEqual([parse({ factory: HIDDEN }).closed, parse({ factory: OTHER }).closed, parse({ factory: LISTED }).closed], [true, false, false]);
   // A NEVER KEY IS SAID EVEN WHEN NOTHING IS FILLED: it is the sign of a phishing link.
   assert.match(said({ ...fill, rpc: 'https://other.example', devBuy: '1' }), /tried to set the dev buy/);
 });

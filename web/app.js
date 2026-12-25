@@ -787,14 +787,20 @@ if (/^\/launchpad$/.test(location.pathname) && !location.hash) {
 function loadCfg() {
   const q = siteQuery();
   if (TOKEN_PATH && !q.get("token")) q.set("token", TOKEN_PATH[1]);
+  // A LINK TO THE CREATE FORM THAT NAMES A FACTORY THE SITE NO LONGER OFFERS
+  // names none: the form opens as it would without it - on ETH, or on what this
+  // person last chose - and says so (applyPrefill, which reads the URL itself).
+  // Read as named, the form stood on an asset with no card to say so, and
+  // launched on it. With a launch in the link it stays: it is that launch's own,
+  // for a holder selling out.
+  if (!q.get("token") && q.getAll("factory").some(factoryHidden)) q.delete("factory");
   linkNamedFactory = !!q.get("factory");
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(STORE) || "{}"); } catch {}
   if (!saved || typeof saved !== "object") saved = {};
   // A SAVED FACTORY THE SITE NO LONGER OFFERS (config.js hiddenFactories) is
-  // not put back in the form: the create form would launch on it with no
-  // card to say so. A link that names one still opens it - a token's own
-  // factory, for a holder selling out of a hidden launch.
+  // not put back in the form: the create form would stand on it with no card to
+  // say so.
   if (isAddr(saved.factory) && factoryHidden(saved.factory)) saved = { ...saved, factory: "", chosen: false };
   // A LINK TO A LAUNCH THAT NAMES ITS LENS AND NO FACTORY TAKES NO FACTORY
   // FROM STORAGE. refresh() resolves one from the lens's own registry and the
@@ -6820,6 +6826,12 @@ async function createLaunch() {
   }
   const tax = parseTax($("nTax").value);
   const pin = await beginAction("create", true);
+  // NO LAUNCH ON A FACTORY THE SITE NO LONGER OFFERS, however it came to be the
+  // form's: a link, a saved launch whose own factory it is, or typed. A launch
+  // cannot be moved to another asset afterwards.
+  if (factoryHidden(pin.factory)) {
+    throw new Error("This site no longer offers this paired asset for new launches. Nothing was sent. Pick another asset.");
+  }
   const creatorWallet = readCreatorWallet();
   // THE QUOTE REFUND GOES TO THE SENDER (createLaunchInner), held to the same rule.
   const refundWhy = unpayable(pin.from);

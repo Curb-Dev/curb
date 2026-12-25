@@ -2046,7 +2046,7 @@ const STATUS_WORDS = { bonding: "still bonding on its curve", graduated: "gradua
 /// link fills the form (prefill.js). Only on the site's own endpoint and
 /// chain, as stats.json is read; elsewhere there is no strip and no filter.
 /// Display only: nothing is sent from here.
-const strip = { assets: [], asset: "", read: null };
+const strip = { assets: [], thresholds: new Map(), asset: "", read: null };
 const DEPLOYMENT_SCHEMA_KEYS = ["symbol", "kind", "token", "factory"];
 async function readAssets() {
   const site = window.CURB_SITE || {};
@@ -2058,10 +2058,12 @@ async function readAssets() {
   const addr = (s) => typeof s === "string" && /^0x[0-9a-fA-F]{40}$/.test(s);
   const listed = (site.factories || []).map((f) => String(f).toLowerCase());
   const hidden = (site.hiddenFactories || []).map((f) => String(f).toLowerCase());
+  // offered: false for one closed to new launches (config.js closedFactories):
+  // not in the strip, its launches still in the highlights.
   return d.assets.filter((a) => a && DEPLOYMENT_SCHEMA_KEYS.every((k) => typeof a[k] === "string") &&
     /^[A-Za-z0-9]{1,12}$/.test(a.symbol) && (a.kind === "coin" || a.kind === "stock") && addr(a.token) && addr(a.factory) &&
-    a.hidden !== true && listed.includes(a.factory.toLowerCase()) && !hidden.includes(a.factory.toLowerCase()))
-    .map((a) => ({ symbol: a.symbol, kind: a.kind, token: a.token.toLowerCase(), factory: a.factory,
+    listed.includes(a.factory.toLowerCase()) && !hidden.includes(a.factory.toLowerCase()))
+    .map((a) => ({ offered: a.hidden !== true, symbol: a.symbol, kind: a.kind, token: a.token.toLowerCase(), factory: a.factory,
       // THE FACTORY'S THRESHOLD, which the highlights' "near graduation" uses
       // only to decide which launches are worth asking the lens about.
       threshold: typeof a.graduationThreshold === "string" && /^[1-9][0-9]{0,40}$/.test(a.graduationThreshold)
@@ -2097,9 +2099,10 @@ function assetCount(a) {
 function startStrip() {
   if (strip.read) return strip.read;
   strip.read = Promise.all([readAssets().catch(() => []), readStats()]).then(([assets]) => {
-    strip.assets = assets;
+    strip.assets = assets.filter((a) => a.offered);
+    strip.thresholds = new Map(assets.filter((a) => a.threshold).map((a) => [a.token, a.threshold]));
     const want = new URLSearchParams(location.search).get("asset");
-    const hit = want ? assets.find((a) => a.symbol.toLowerCase() === want.toLowerCase()) : null;
+    const hit = want ? strip.assets.find((a) => a.symbol.toLowerCase() === want.toLowerCase()) : null;
     strip.asset = hit ? hit.token : "";
     drawStrip();
     if (strip.asset && state.rows.length) render();
@@ -2245,7 +2248,7 @@ async function drawHighlights() {
   const list = Object.entries(j.launches).filter(([t, e]) => isAddress(t) && e && typeof e === "object" &&
     isAddress(e.curve) && isAddress(e.quote) && typeof e.status === "string")
     .map(([t, e]) => ({ token: t.toLowerCase(), e }));
-  const threshold = new Map(strip.assets.filter((a) => a.threshold).map((a) => [a.token, a.threshold]));
+  const threshold = strip.thresholds;
 
   // THE CANDIDATES, from the file (nearCandidates for the second shelf).
   const recent = list.filter((x) => block(x.e.lastTradeBlock))

@@ -31,6 +31,8 @@ const FILLED = "Filled in from a link";
 const CHECK = "Check every field before you create";
 const HALF = "only half of where to look";
 const NOT_OURS = "THIS IS NOT THE DEPLOYMENT THIS PRODUCT PUBLISHES";
+/// What the form says of one of the site's own factories it no longer offers.
+const CLOSED = "This link names a paired asset this site no longer offers for new launches, so nothing from it was filled in. Pick an asset below.";
 const NOT_OFFERED = "This link names a factory this site does not offer, so nothing from it was filled in.";
 const TWO_FACTORIES = "This link names more than one factory, so nothing from it was filled in.";
 const HOLDERS_LINE = "This link chose Holders: if you keep that, your creator share is 0% for good and goes to whoever " +
@@ -439,27 +441,37 @@ test("P8: the half-link fix is for listed factories only: an unlisted factory li
 });
 
 // ================================================================== P9
-test("P9: a hidden factory link is not a launch choice: it still warns and fills nothing", async () => {
-  const STOCKF = await factoryFor(NVDAC);
-  const p = await newPage({ config: { hiddenFactories: [STOCKF] } });
-  await openForm(p, { factory: STOCKF, name: "Hidden", symbol: "HID" });
-  await expect(p.locator("#linkWarn")).toContainText(HALF, { timeout: 20_000 });
-  await expect(p.locator("#nName")).toHaveValue("");
-  await expect(p.locator("#nSymbol")).toHaveValue("");
-  expect(await noteText(p)).toContain(NOT_OFFERED);
-  await close(p);
-});
-
-test("P9b: a link to a factory closed to new launches fills nothing either, and the form does not offer it", async () => {
-  const STOCKF = await factoryFor(NVDAC);
-  const p = await newPage({ config: { closedFactories: [STOCKF] } });
-  await openForm(p, { factory: STOCKF, name: "Closed", symbol: "CLO" });
-  await expect(p.locator("#linkWarn")).toContainText(HALF, { timeout: 20_000 });
-  await expect(p.locator("#nName")).toHaveValue("");
-  await expect(p.locator("#nSymbol")).toHaveValue("");
-  expect(await noteText(p)).toContain(NOT_OFFERED);
-  await close(p);
-});
+for (const [id, key] of [["P9", "hiddenFactories"], ["P9b", "closedFactories"]]) {
+  test(id + ": a link to a factory in " + key + " opens the form on ETH, fills nothing and says so, and no launch is sent to that factory", async () => {
+    const STOCKF = await factoryFor(NVDAC), WETHF = await factoryFor(WETH);
+    // WITH OTHER KEYS, AND ALONE - the launch link deployment.json gives.
+    for (const more of [{ name: "Closed", symbol: "CLO" }, {}]) {
+      const p = await newPage({ config: { [key]: [STOCKF] } });
+      await openForm(p, { factory: STOCKF, ...more });
+      await expect.poll(async () => (await ctxOf(p)).factory, { timeout: 30_000 }).toBe(WETHF.toLowerCase());
+      expect(await noteText(p)).toBe(CLOSED);
+      await expect(p.locator("#nName")).toHaveValue("");
+      await expect(p.locator("#nSymbol")).toHaveValue("");
+      // NOT HALF A LINK: nothing it named is read.
+      expect(await p.locator("#linkWarn").evaluate((e) => (e.hidden ? "" : e.textContent))).not.toContain(HALF);
+      await close(p);
+    }
+    // PUT IN THE FIELD ANYWAY, AND PRESSED: refused before the wallet is asked.
+    const p = await newPage({ config: { [key]: [STOCKF] } });
+    await openForm(p);
+    await factoryRead(p);
+    await p.evaluate((f) => { const e = document.getElementById("factory"); e.value = f; e.dispatchEvent(new Event("change")); }, STOCKF);
+    await expect.poll(async () => (await ctxOf(p)).quote, { timeout: 30_000 }).toBe(NVDAC.toLowerCase());
+    await p.evaluate(() => window.CurbApp.connect());
+    await p.fill("#nName", "Closed");
+    await p.fill("#nSymbol", "CLO");
+    await p.click("#create");
+    await expect(p.locator("#msg")).toContainText("This site no longer offers this paired asset for new launches. Nothing was sent.", { timeout: 30_000 });
+    await idle(p);
+    expect(await sendsAsked(p)).toBe(0);
+    await close(p);
+  });
+}
 
 // ================================================================== P10
 test("P10: a link that also names an endpoint, a lens or a launch fills nothing", async () => {

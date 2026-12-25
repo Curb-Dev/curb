@@ -725,6 +725,14 @@ test("a factory closed to new launches leaves the create form's choices, and its
   await expect(page.locator(`#cbSresults .cbHit[data-token="${TOKEN}" i]`)).toHaveCount(1);
   await page.keyboard.press("Escape");
 
+  // AND WHILE SOMETHING ELSE IS HIDDEN, when every list does ask: the closed
+  // factory is not one of those it asks about.
+  await useConfig(page, { closedFactories: [STATE.other.factory], hiddenLaunches: ["0x" + "de".repeat(20)] });
+  await page.goto("/");
+  await allLoaded(page);
+  await expect(cardFor(page, TOKEN)).toHaveCount(1);
+  expect(await page.evaluate(() => window.CurbBar.incident.any())).toBe(true);
+
   await page.goto("/token/" + STATE.token);
   await expect(page.locator("#tvStatus")).not.toHaveText("—", { timeout: 30_000 });
   await page.waitForTimeout(1000);

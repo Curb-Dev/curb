@@ -145,8 +145,10 @@ function check(key, v, o) {
 ///              offers, as written), "factories" (it names more than one) or
 ///              "saved" (the page reads another endpoint or lens, saved in
 ///              this browser)
+///   closed     with blocked "factory": it is one of the site's own that the
+///              site no longer offers for new launches
 function parse(q, o) {
-  const out = { values: {}, filled: [], refused: [], never: [], notFilled: [], tried: false, blocked: null };
+  const out = { values: {}, filled: [], refused: [], never: [], notFilled: [], tried: false, blocked: null, closed: false };
   if (!o || !o.production) { out.blocked = "production"; return out; }
   if (o.tokenView || o.formThere === false) { out.blocked = "tokenView"; return out; }
   const keys = [];
@@ -163,6 +165,7 @@ function parse(q, o) {
   if (factories.length > 1) { out.blocked = "factories"; return out; }
   if (factories.length && !offered(factories[0], o.siteFactories, o.hiddenFactories)) {
     out.blocked = "factory";
+    out.closed = offered(factories[0], o.siteFactories, []);
     return out;
   }
   // AND THE PAGE MUST READ config.js's OWN ENDPOINT AND LENS (not a pair saved
@@ -258,7 +261,12 @@ function notice(r, o) {
   }
   // WHY NOTHING WAS FILLED - only when the link tried to fill something: the
   // site's own links (the bar's saved pair) are not prefilled links.
-  if (r.tried && r.blocked === "factory") {
+  // ... BUT AN ASSET NO LONGER OFFERED IS SAID EVEN WHEN THE LINK NAMED NOTHING
+  // ELSE: the form then stands on another asset than the one it was opened for.
+  if (r.blocked === "factory" && r.closed) {
+    out.push("This link names a paired asset this site no longer offers for new launches, so nothing from it was " +
+      "filled in. Pick an asset below.");
+  } else if (r.tried && r.blocked === "factory") {
     out.push("This link names a factory this site does not offer, so nothing from it was filled in.");
   } else if (r.tried && r.blocked === "factories") {
     out.push("This link names more than one factory, so nothing from it was filled in.");
