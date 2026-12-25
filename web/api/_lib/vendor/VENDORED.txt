@@ -1,0 +1,55 @@
+web/api/_lib/vendor/ - THIRD-PARTY CODE THE PREVIEW FUNCTION RUNS
+==============================================================================
+
+Used by api/token-image.mjs to draw a token link's preview picture, on the
+server. No page loads any of it and the host does not serve it. What visitors'
+browsers load is web/vendor/, with its own README.txt.
+
+THE HASHES. Each line is a file's sha256 and its path from this folder.
+script/b20/check-publish-set.sh and services/sharer/test/site-preview.test.ts
+fail on a file that is not the one recorded here, and on one not recorded.
+
+  e7ea441227bcc84cd34ce871416bbe19e21c52705b49413ddc6e28ad0b74c841  takumi-2.22.1/takumi.mjs
+  2c274381d5f1970ccea024a620f0410b1a169a978bbd6a645c97da2c311ea254  takumi-2.22.1/takumi_wasm_bg.wasm
+  212bce1e0046e21dba64730640c928c278ca39606b07e03f3b10b68ecfb0ff75  takumi-2.22.1/LICENSE-MIT
+  a1ec349128c8367a3a4974af94be64383c85fe5c1ddb457b2441ada1455a8981  takumi-2.22.1/THIRD-PARTY-NOTICES.md
+  f1738576525e86db1d5cf63a6c1b56e0a7e2a2898b499ac93db95f2e7a9f9cd5  inter-0.4.3/Inter_500Medium.ttf
+  1b9fab96ffc7bca31a9d4cd4d660cce80b94695908ec7613afdece2b8cf803c2  inter-0.4.3/Inter_800ExtraBold.ttf
+  5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57  inter-0.4.3/LICENSE_FONT
+
+
+takumi-2.22.1/
+--------------
+  package     @takumi-rs/wasm@2.22.1 (published 2026-11-20), and the one package
+              it needs, @takumi-rs/helpers@2.22.1
+  integrity   wasm     sha512-d8mr3rpgZ48eTx0kesx8BKVXvDoxtu4Hl3t+2w71tM8mikR/IXPDatTs/t2nOxFWRWCvQaOKwkGfIAqDmi7yVw==
+              helpers  sha512-VYJj5sKV3DSDV9Rasl0Jwh3hN+S3j0aSlCabvf3xxIatXHokSM1q4/A9/xTZZ9+s6LDyp0D1Sdn17H8v2syS+g==
+  files       takumi_wasm_bg.wasm is the package's own, byte for byte (pkg/).
+              takumi.mjs IS NOT: it is the two packages' JavaScript joined into
+              one file, because the site has no node_modules. Made with
+                echo 'export { default as init, Renderer } from "@takumi-rs/wasm";' > entry.mjs
+                esbuild entry.mjs --bundle --format=esm --platform=node --target=node20
+                  --legal-comments=inline --outfile=takumi.mjs      (esbuild 0.28.2)
+              in a folder where npm ci --ignore-scripts installed them.
+  licence     MIT or Apache-2.0; taken under MIT. LICENSE-MIT and the project's
+              third-party notices, beside the files.
+  why this    It reads WebP, which is what the launch form stores, and decodes it
+              in Rust compiled to WebAssembly. (resvg-wasm draws no WebP.)
+  network     The JavaScript can fetch an image or a font named by its address.
+              draw.mjs names none: it passes bytes, and the test holds it to
+              that by failing on any fetch while it draws.
+
+inter-0.4.3/
+------------
+  package     @expo-google-fonts/inter@0.4.3
+  integrity   sha512-wXmsU0xo/mE4B6MblYXLa0QAXbSnkHXqqaX31sXVbI2ZH9A+dMX7zukR+a0UeU3s46GdUt9ehZtsqKsJoDoptw==
+  files       two of its weights, byte for byte
+  licence     SIL Open Font License 1.1 (LICENSE_FONT)
+
+
+TO TAKE A NEW VERSION
+---------------------
+  Follow web/vendor/README.txt (a release two weeks old, the tarball's hash
+  against the registry's), make takumi.mjs again as above, put the new hashes
+  here, raise LOOK in preview.mjs if a picture changes, and run
+  site-preview.test.ts.

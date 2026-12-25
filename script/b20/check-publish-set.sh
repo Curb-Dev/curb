@@ -57,8 +57,9 @@ FORBIDDEN_DIRS="e2e test-results playwright-report node_modules"
 # with its three answers (web/region.js: on the site's own hosts, a page without
 # them sends nothing the gate holds), and what AI agents read (web/llms.txt,
 # web/agents/) with the rules the launch form fills a link by (web/prefill.js).
-# And what other sites use: the SDK (web/curb-sdk.js) and the embeds (web/embed/).
-REQUIRED="browse.html 404.html config.js topbar.js app.html sharing.html vercel.json _headers _redirects og.png region.js region.json region-us.json region-unknown.json prefill.js llms.txt agents/curb.md agents/SKILL.md agents/deployment.json curb-sdk.js embed/card.html embed/launch-button.html"
+# And what other sites use: the SDK (web/curb-sdk.js) and the embeds (web/embed/);
+# and the two functions behind a token link's preview.
+REQUIRED="browse.html 404.html config.js topbar.js app.html sharing.html vercel.json _headers _redirects og.png region.js region.json region-us.json region-unknown.json prefill.js llms.txt agents/curb.md agents/SKILL.md agents/deployment.json curb-sdk.js embed/card.html embed/launch-button.html api/token-card.mjs api/token-image.mjs api/_lib/preview.mjs api/_lib/draw.mjs"
 
 fails=0
 fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
@@ -115,31 +116,35 @@ check_set() {
     if ! printf '%s\n' "$set" | grep -qxF "$f"; then fail "$f is not in the publish set"; fi
   done
 
-  # ---- web/vendor/: every file the one web/vendor/README.txt records by its
-  # sha256, and none it does not record. A vendored file edited by hand, or a
+  # ---- web/vendor/ and web/api/_lib/vendor/: every file the one its folder's
+  # list (README.txt, VENDORED.txt) records by its sha256, and none it does not.
+  # A vendored file edited by hand, or a
   # new one dropped in beside them, is third-party code nobody checked - and
   # walletconnect.js loads the SDK by its hash, so a changed one would only
   # fail in a visitor's browser.
-  if [ -d "$web/vendor" ]; then
+  local vdir vlist
+  for vdir in vendor api/_lib/vendor; do
+    [ -d "$web/$vdir" ] || continue
+    vlist=README.txt; [ "$vdir" = vendor ] || vlist=VENDORED.txt
     local vbad=0 recorded vf want got
-    if [ ! -f "$web/vendor/README.txt" ]; then
-      fail "vendor/ has no README.txt recording its files' hashes"; vbad=1
+    if [ ! -f "$web/$vdir/$vlist" ]; then
+      fail "$vdir/ has no $vlist recording its files' hashes"; vbad=1
     else
-      recorded="$(tr -d '\r' < "$web/vendor/README.txt" | grep -E '^  [0-9a-f]{64}  [^ ]+$' | awk '{ print $2, $1 }')"
+      recorded="$(tr -d '\r' < "$web/$vdir/$vlist" | grep -E '^  [0-9a-f]{64}  [^ ]+$' | awk '{ print $2, $1 }')"
       while IFS= read -r vf; do
         [ -z "$vf" ] && continue
         want="$(printf '%s\n' "$recorded" | awk -v f="$vf" '$1 == f { print $2 }')"
-        if [ -z "$want" ]; then fail "vendor/$vf is not recorded in vendor/README.txt"; vbad=1; continue; fi
-        got="$(sha256sum "$web/vendor/$vf" | cut -d' ' -f1)"
-        if [ "$got" != "$want" ]; then fail "vendor/$vf is not the file vendor/README.txt records (its sha256 is $got)"; vbad=1; fi
-      done <<< "$(cd "$web/vendor" && find . -type f ! -name README.txt | sed 's|^\./||' | sort)"
+        if [ -z "$want" ]; then fail "$vdir/$vf is not recorded in $vdir/$vlist"; vbad=1; continue; fi
+        got="$(sha256sum "$web/$vdir/$vf" | cut -d' ' -f1)"
+        if [ "$got" != "$want" ]; then fail "$vdir/$vf is not the file $vdir/$vlist records (its sha256 is $got)"; vbad=1; fi
+      done <<< "$(cd "$web/$vdir" && find . -type f ! -name "$vlist" | sed 's|^\./||' | sort)"
       while read -r vf want; do
         [ -z "$vf" ] && continue
-        if [ ! -f "$web/vendor/$vf" ]; then fail "vendor/README.txt records vendor/$vf, which is not there"; vbad=1; fi
+        if [ ! -f "$web/$vdir/$vf" ]; then fail "$vdir/$vlist records $vdir/$vf, which is not there"; vbad=1; fi
       done <<< "$recorded"
     fi
-    [ "$vbad" = 0 ] && ok "every vendored file is the one vendor/README.txt records"
-  fi
+    [ "$vbad" = 0 ] && ok "every file in $vdir/ is the one $vdir/$vlist records"
+  done
 
   # ---- web/_redirects: every ignored path answered with the site's 404,
   # forced, for Netlify; and the root is the launches page.
@@ -153,6 +158,10 @@ check_set() {
         fail "_redirects does not answer $want with '/404.html 404!' - Netlify would serve it"
       fi
     done
+    # THE FUNCTIONS' SOURCE: Vercel runs web/api/ and serves none of it; Netlify
+    # would serve it as files.
+    grep -Eq '^/api/\*[[:space:]]+/404\.html[[:space:]]+404![[:space:]]*$' "$redirects" \
+      || fail "_redirects does not answer /api/* with '/404.html 404!' - Netlify would serve the functions' source"
     grep -Eq '^[[:space:]]*/[[:space:]]+/browse\.html[[:space:]]+200[[:space:]]*$' "$redirects" \
       || fail "_redirects does not serve / as /browse.html"
   fi
@@ -313,6 +322,7 @@ selftest() {
     find web -maxdepth 1 -type f -exec cp {} "$t/w/" \;
     cp web/agents/* "$t/w/agents/"
     mkdir -p "$t/w/embed" && cp web/embed/* "$t/w/embed/"
+    cp -r web/api "$t/w/"
     echo "x" > "$t/w/e2e/site.spec.js"
     echo "{}" > "$t/w/test-results/.last-run.json"
     echo "x" > "$t/w/assets/weth.svg"
@@ -412,6 +422,11 @@ selftest() {
   expect fail "a file in vendor/ README.txt does not record is refused" "vendor/lib/y.js is not recorded"
   fresh; vendor; rm "$t/w/vendor/lib/x.mjs"
   expect fail "a file README.txt records that is gone is refused" "which is not there"
+
+  fresh; echo x >> "$t/w/api/_lib/vendor/takumi-2.22.1/takumi.mjs"
+  expect fail "the preview function's renderer edited after it was recorded is refused" "api/_lib/vendor/takumi-2.22.1/takumi.mjs is not the file"
+  fresh; sed -i '/^\/api\/\*  /d' "$t/w/_redirects"
+  expect fail "the functions' source served as files on Netlify is refused" "/api/*"
 
   # ---- deploy day
   local L="0x00000000000000000000000000000000000000aa" F1="0x00000000000000000000000000000000000000bb" F2="0x00000000000000000000000000000000000000Cc"

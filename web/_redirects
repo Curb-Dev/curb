@@ -4,6 +4,10 @@
 # A token's own address, /token/0x..., is app.html in its token view.
 # Netlify and Cloudflare Pages read this file; web/vercel.json says the same for Vercel.
 /token/*  /app.html  200
+# A LAUNCH'S OWN PREVIEW IS VERCEL'S ALONE (web/api/, vercel.json): it needs a
+# function. On any other host every token link shows app.html's card, and the
+# functions' source is not served.
+/api/*  /404.html  404!
 # THE PAGES BY NAME, without .html: the launch form, the launches, $CURB, the
 # docs, moving a community, the terms. The .html addresses keep working.
 # vercel.json says the same, and its trailingSlash: false sends /docs/ to /docs;
