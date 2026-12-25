@@ -1246,8 +1246,11 @@ test("A17 the held row: a lagging endpoint keeps the record and still refuses an
   const recs = await swapRecords(p);
   const heldBlock = BigInt(recs[0].heldBlock);
   const sink = await freshAccount("held safety sink");
-  await sendMined({ from: buyer, to: SPCXC, data: sel("transfer(address,uint256)") + pad(sink) + word(held) });
+  // BEHIND BEFORE THE ASSET MOVES: the page reads the row again on every block it
+  // sees, and one read between the two would find 0 past the swap's block and
+  // clear the record, as it should.
   R.other = (b) => (b.method === "eth_blockNumber" ? { result: "0x" + (heldBlock - 1n).toString(16) } : undefined);
+  await sendMined({ from: buyer, to: SPCXC, data: sel("transfer(address,uint256)") + pad(sink) + word(held) });
   await p.evaluate(() => window.CurbApp.renderHeld());
   await expect(p.locator("#tvHeld")).toContainText("You hold", { timeout: 30_000 });
   expect((await swapRecords(p)).length, "a lagging endpoint cleared the record").toBe(1);
