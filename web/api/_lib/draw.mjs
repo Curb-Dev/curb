@@ -11,9 +11,7 @@ const vendor = (file) => readFileSync(new URL("./vendor/" + file, import.meta.ur
 const BOLD = vendor("inter-0.4.3/Inter_800ExtraBold.ttf"), MEDIUM = vendor("inter-0.4.3/Inter_500Medium.ttf");
 const W = 1200, H = 630, LEFT = 72, LOGO = 264, TOP = 156, TEXT_LEFT = LEFT + LOGO + 48, TEXT_WIDTH = W - TEXT_LEFT - 64;
 
-/// THE CHARACTERS A FONT HAS (its cmap, formats 4 and 12). One it lacks is left
-/// out of the picture rather than drawn as an empty box; the card's own text
-/// still has the whole name.
+/// THE CHARACTERS A FONT HAS (its cmap, formats 4 and 12).
 export function covered(font) {
   const tables = [...Array(font.readUInt16BE(4)).keys()].map((i) => 12 + i * 16);
   const start = font.readUInt32BE(tables.find((at) => font.toString("latin1", at, at + 4) === "cmap") + 8);
@@ -29,9 +27,14 @@ export function covered(font) {
   return (c) => c !== 0xffff && ranges.some(([a, b]) => c >= a && c <= b);
 }
 const has = covered(BOLD);
-/// What of `s` can be drawn, with stacked accents taken off: they would run
-/// over the lines above and below.
-export const drawable = (s) => [...s.normalize("NFC")].filter((c) => !/\p{M}/u.test(c) && has(c.codePointAt(0))).join("").replace(/ {2,}/g, " ").trim();
+/// `s` as it can be drawn: without stacked accents, which would run over the
+/// lines above and below, and without an emoji or a sign the font lacks. NOTHING
+/// AT ALL when it lacks a letter or a digit: "ɪɴᴜ" without its last would be
+/// another symbol. The card's own text has the whole name either way.
+export function drawable(s) {
+  const c = [...s.normalize("NFC")].filter((x) => !/\p{M}/u.test(x)), lacks = (x) => !has(x.codePointAt(0));
+  return c.some((x) => lacks(x) && /[\p{L}\p{N}]/u.test(x)) ? "" : c.filter((x) => !lacks(x)).join("").replace(/ {2,}/g, " ").trim();
+}
 
 let ready = null;
 const renderer = () => (ready ||= (async () => {
@@ -67,8 +70,8 @@ export async function draw(l) {
   const symbol = drawable(l.symbol), name = drawable(l.name);
   const words = [await fitted(r, symbol ? "$" + symbol : short, 800, 124, 44)];
   if (name && name.toLowerCase() !== symbol.toLowerCase()) words.push(await fitted(r, name, 500, 48, 30));
-  // ITS CAPITAL, where the font has one: that of a small capital, as in "ɪɴᴜ",
-  // it does not.
+  // ITS CAPITAL, where the font has one: that of a small capital, as in "ɪɴ", it
+  // does not.
   const first = [...symbol].find((c) => /[\p{L}\p{N}]/u.test(c)) || "$", capital = first.toUpperCase();
   const letter = [...capital].length === 1 && has(capital.codePointAt(0)) ? capital : first;
   const round = { width: LOGO, height: LOGO, borderRadius: LOGO / 2 };

@@ -317,12 +317,14 @@ test("the letter in place of a logo is one the font has, and a small capital's i
   const src = web('api/_lib/draw.mjs');
   const rule = /const first = [\s\S]*?: first;/.exec(src)![0];
   const letterOf = (symbol: string): string => vm.runInNewContext('(() => {' + rule + ' return letter; })()', { symbol, has: bold });
-  assert.deepEqual([letterOf('ɪɴᴜ'), letterOf('curb'), letterOf('ß'), letterOf('!!'), letterOf('жук')], ['ɪ', 'C', 'ß', '$', 'Ж']);
-  assert.deepEqual(sizeOf(Buffer.from(await draw({ ...base, symbol: 'ɪɴᴜ' }))), [1200, 630]);
+  assert.deepEqual([letterOf('ɪɴ'), letterOf('curb'), letterOf('ß'), letterOf('!!'), letterOf('жук')], ['ɪ', 'C', 'ß', '$', 'Ж']);
+  assert.deepEqual(sizeOf(Buffer.from(await draw({ ...base, symbol: 'ɪɴ' }))), [1200, 630]);
 });
 
 test('names the font lacks, stacked accents and very long words are drawn without breaking the picture', async () => {
-  assert.equal(drawable('Ünïcödé Жук ελ 猫🐱 ok'), 'Ünïcödé Жук ελ ok');
+  assert.equal(drawable('Ünïcödé Жук ελ 🐱 ok'), 'Ünïcödé Жук ελ ok');
+  // A LETTER IT LACKS, AND THE WORD IS NOT SHOWN: without it, it would be another.
+  for (const s of ['ɪɴᴜ', 'CURB猫', 'a 猫 b', '𝓒URB']) assert.equal(drawable(s), '', s);
   assert.equal(drawable('Z' + '\u0301'.repeat(40) + 'algo'), 'Źalgo');
   const font = (f: string) => readFileSync(join(WEB, 'api', '_lib', 'vendor', 'inter-0.4.3', f));
   const bold = covered(font('Inter_800ExtraBold.ttf')), medium = covered(font('Inter_500Medium.ttf'));
