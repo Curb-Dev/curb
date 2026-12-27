@@ -286,7 +286,7 @@ function replayNotes(url) {
 const SEL = {
   registry: "0x7b103999", graduator: "0x0245a483", launchState: "0x3cb24365", name: "0x06fdde03",
   symbol: "0x95d89b41", tokenURI: "0x3c130d90", totalSupply: "0x18160ddd", decimals: "0x313ce567",
-  launcherCount: "0xd48a4846", isRegistered: "0xc3c5a547", launchOf: "0x029282d7", launcherAt: "0xfea7ee7a",
+  launcherCount: "0xd48a4846", launchCount: "0x27cca59f", isRegistered: "0xc3c5a547", launchOf: "0x029282d7", launcherAt: "0xfea7ee7a",
   requiredHook: "0xd6d08a09", quoteToken: "0x217a4b70", feeEscrow: "0xc4b7de97", graduated: "0xe7c2b772",
   readyToGraduate: "0xc68360a5", realQuoteReserve: "0x4f1f58fd", graduationThreshold: "0x8b0bc501",
   getReserves: "0x0902f1ac", feeBps: "0x24a9d853", creatorTaxBps: "0xc1bb8901", sellableTokens: "0x808bcddc",
@@ -362,8 +362,65 @@ async function planToken(url, token, site) {
   }
 }
 
+/// THE CREATE FORM (/launchpad), ON A FIRST VISIT: the list of pairs app.js reads
+/// (quoteChoices: the registry's count, each factory, its asset, the asset's
+/// name and symbol) and the terms of the factory the form opens on (factoryTerms
+/// and withPolicy). Read one step after another once 440 KB of scripts were in,
+/// the pairs came up at 2.7 s and the figures at 3.4 s (curbfun.xyz, 28 December
+/// 2026). The form opens on the factory its link names, or on the WETH one:
+/// config.js lists that first, and where it does not, it is found from the
+/// assets and asked a round later.
+const WETH = "0x4200000000000000000000000000000000000006";
+async function planLaunch(url, site, named) {
+  const L = isAddr(site.lens) ? site.lens.toLowerCase() : "";
+  const R = isAddr(site.registry) ? site.registry.toLowerCase() : "";
+  const F = (Array.isArray(site.factories) ? site.factories : []).filter(isAddr).map((f) => f.toLowerCase());
+  if (!L || !R || !F.length) return;
+  const born = generation;
+  const ask = (rows) => { if (born === generation) warmUp(url, rows.map(([to, data]) => ({ to, data }))); };
+  const got = (to, data) => {
+    const e = warm.get(warmKey(url, to, data));
+    return e ? e.read.then((r) => (r && r.ok ? r.data : null), () => null) : Promise.resolve(null);
+  };
+  const terms = (f) => ["registry", "quoteToken", "graduator", "supply", "graduationThreshold", "MAX_DEV_BUY_BPS",
+    "phantomQuote", "currentPlatformPolicy"].map((n) => [f, SEL[n]]);
+  const chosen = F.includes(String(named || "").toLowerCase()) ? String(named).toLowerCase() : null;
+  const guess = chosen || F[0];
+  ask([
+    [L, SEL.registry], [R, SEL.launcherCount], [R, SEL.requiredHook], ...terms(guess),
+    ...F.map((_, i) => [R, SEL.launcherAt + i.toString(16).padStart(64, "0")]),
+    ...F.map((f) => [f, SEL.quoteToken]),
+  ]);
+  const quotes = (await Promise.all(F.map((f) => got(f, SEL.quoteToken)))).map((q) => wordAddr(q, 0));
+  const first = chosen || F[quotes.indexOf(WETH)] || guess;
+  const quote = quotes[F.indexOf(first)];
+  const hook = wordAddr(await got(R, SEL.requiredHook), 0);
+  ask([
+    ...quotes.filter(Boolean).flatMap((q) => [[q, SEL.name], [q, SEL.symbol]]),
+    ...(quote ? [[quote, SEL.decimals]] : []),
+    ...(first !== guess ? terms(first) : []),
+    ...(hook ? [[hook, SEL.WETH]] : []),
+  ]);
+  const grad = wordAddr(await got(first, SEL.graduator), 0);
+  if (!grad) return;
+  ask([[grad, SEL.sharingCatalog]]);
+  const cat = wordAddr(await got(grad, SEL.sharingCatalog), 0);
+  if (!cat) return;
+  ask([[cat, SEL.recommended]]);
+  const r = wordAddr(await got(cat, SEL.recommended), 0);
+  if (r) ask([[cat, SEL.isApproved + pad(r)], [r, SEL.VERSION]]);
+}
+
+/// THE FRONT PAGE, ON A FIRST VISIT: the two reads its first card waits for one
+/// after the other (browse.js init) - the lens's registry and its count.
+function planHome(url, site) {
+  if (!isAddr(site.lens) || !isAddr(site.registry)) return;
+  warmUp(url, [{ to: site.lens, data: SEL.registry }, { to: site.registry, data: SEL.launchCount }]);
+}
+
 /// AT ONCE, on the site's own endpoint only: a link naming another reads that
 /// one, and nothing is warmed for it.
+const APP_PAGE = /^\/(token\/|(launchpad|app|app\.html)$)/;
 (function begin() {
   const site = window.CURB_SITE || {};
   const url = typeof site.rpc === "string" ? site.rpc.trim() : "";
@@ -380,7 +437,7 @@ async function planToken(url, token, site) {
   // endpoint reads the link's, and that was decided above.
   try {
     const saved = JSON.parse(localStorage.getItem("curb.app.v1") || "{}") || {};
-    const appPage = /^\/(token\/|app(\.html)?$)/.test(location.pathname);
+    const appPage = APP_PAGE.test(location.pathname);
     const linkedRpc = new URLSearchParams(location.search).get("rpc");
     if (!linkedRpc && (appPage || saved.rpcFromLink !== true) && typeof saved.rpc === "string" &&
       saved.rpc.trim() && saved.rpc.trim() !== url) return;
@@ -403,7 +460,10 @@ async function planToken(url, token, site) {
   }
   replayNotes(url);
   const m = /^\/token\/(0x[0-9a-fA-F]{40})\/?$/.exec(location.pathname);
+  const asked = new URLSearchParams(location.search);
   if (m) planToken(url, m[1].toLowerCase(), site).catch(() => {});
+  else if (APP_PAGE.test(location.pathname) && !asked.get("token")) planLaunch(url, site, asked.get("factory")).catch(() => {});
+  else if (/^\/($|launches$|browse\.html$)/.test(location.pathname)) planHome(url, site);
 })();
 
 window.CurbMulti = { on, call, chainId, warmed, forget, taken: () => served, headers, encode, decode, MULTICALL3 };

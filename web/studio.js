@@ -163,7 +163,7 @@ function usdPer(quote, decimals) {
   const key = endpoint() + "|" + String(quote).toLowerCase();
   const hit = usd.get(key);
   if (hit && (hit.asking || Date.now() < hit.next)) return hit.per;
-  const entry = { per: hit ? hit.per : null, next: Infinity, asking: true, src: hit ? hit.src : "", failed: false };
+  const entry = { per: hit ? hit.per : null, next: Infinity, asking: true, src: hit ? hit.src : "", failed: false, first: !hit };
   usd.set(key, entry);
   P.usdPerQuote({ call, quote, decimals })
     .then((r) => {
@@ -179,6 +179,13 @@ function usdPer(quote, decimals) {
       render();
     });
   return entry.per;
+}
+
+/// WHETHER THIS ASSET'S FIRST PRICE IS STILL ON ITS WAY: "…", where "—" says
+/// there is none. One asked again after a failure stays "—" until it answers.
+function usdWaiting(quote) {
+  const e = usd.get(endpoint() + "|" + String(quote).toLowerCase());
+  return !!e && e.asking && e.first;
 }
 
 /// THE NETWORK'S SHARE OF ONE TRADE, in wei: kept a minute per endpoint; null
@@ -532,6 +539,7 @@ function renderCompare() {
     const per = usdPer(a.token, a.decimals);
     const t = cmp.terms.get(a.factory);
     const inUsd = (raw) => (t && !t.error && raw !== null && per !== null ? money(toFloat(raw, a.decimals) * per) : "—");
+    const figure = (raw) => (!t || (!t.error && raw !== null && usdWaiting(a.token)) ? "…" : inUsd(raw));
     const units = (raw) => (t && !t.error && raw !== null ? sixFigures(toFloat(raw, a.decimals)) + " " + display(a.symbol) : "");
     const name = el("span", "cmpAsset");
     const logo = App.assetLogo ? App.assetLogo(a.symbol) : "";
@@ -546,10 +554,10 @@ function renderCompare() {
     const first = el("td");
     first.append(name);
     const n = countOf(a);
-    const start = cell(t ? inUsd(t.phantom) : "…");
+    const start = cell(figure(t && t.phantom));
     start.dataset.k = "start";
     start.title = t ? units(t.phantom) : "";
-    const raise = cell(t ? inUsd(t.threshold) : "…");
+    const raise = cell(figure(t && t.threshold));
     raise.dataset.k = "raise";
     raise.title = t ? units(t.threshold) : "";
     const count = cell(cmp.stats === undefined ? "…" : n === null ? "—" : n.toLocaleString("en-US"));

@@ -2,6 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<!-- THE CONNECTION TO THE SITE'S OWN ENDPOINT (config.js rpc), opened with the
+     first line of the page: opening it was a third of the wait for the first
+     figure, and multicall.js, which also asks for it, is itself on its way. -->
+<link rel="preconnect" href="https://base-mainnet.g.alchemy.com" crossorigin />
 <script>
   // ONE PAGE, TWO ADDRESSES: app.html, and /token/0x… - the same file, in its
   // token view (the host rewrites the path to it). Under /token/ every relative

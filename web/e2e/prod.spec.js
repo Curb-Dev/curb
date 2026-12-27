@@ -991,3 +991,104 @@ test("a token's page shows the same with its reads warmed as without, on a first
   expect(second.shown, "the next visit, its noted reads warmed, shows something else").toEqual(cold.shown);
   await on.close();
 });
+
+/// THE CREATE FORM TOO (multicall.js planLaunch, app.js readTermsAhead): the
+/// pairs and the figures are the same warmed as cold, on a first visit. And A
+/// PAIR CHOSEN SHOWS ITS OWN FIGURES AT ONCE: with every read of a market held
+/// back, the card still has the asset's name, opening and graduation. It used
+/// to keep the last asset's until two markets had said what a threshold costs
+/// - 3.8 s on curbfun.xyz, over 6 s on a phone's line (28 December 2026).
+test("the create form shows the same with its reads warmed as without, and a chosen pair waits for no market", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const config = await standIn(await appSite());
+  const open = async (warm) => {
+    const ctx = await browser.newContext();
+    await ctx.route(/\/config\.js(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: config }));
+    if (!warm) await ctx.route(/\/multicall\.js(\?.*)?$/, (route) =>
+      route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: "/* nothing warmed or gathered */" }));
+    const page = await ctx.newPage();
+    page.errors = [];
+    page.on("pageerror", (e) => page.errors.push(e.message));
+    await page.goto("/launchpad");
+    await expect(page.locator("#quoteGrid .qcard").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#sumGrad")).toHaveText(/\d/, { timeout: 30_000 });
+    return page;
+  };
+  const text = (page, css) => page.locator(css).innerText().then((t) => t.replace(/\s+/g, " ").trim());
+  const settled = async (page) => {
+    await page.waitForLoadState("networkidle");
+    return { cards: await page.locator("#quoteGrid .qcard").allInnerTexts(), summary: await text(page, "#launchSummary") };
+  };
+  const off = await open(false);
+  const cold = await settled(off);
+  // THE FIGURES OF ANOTHER PAIR, read cold: what the pick below must show.
+  const other = off.locator('#quoteGrid .qcard[aria-pressed="false"]').first();
+  const name = (await other.innerText()).split("\n")[0].trim();
+  const before = await text(off, "#sumGrad");
+  await other.click();
+  await expect(off.locator("#sumGrad")).not.toHaveText(before, { timeout: 60_000 });
+  const grad = await text(off, "#sumGrad");
+  expect(off.errors).toEqual([]);
+  await off.context().close();
+
+  const on = await open(true);
+  const warm = await settled(on);
+  expect(await on.evaluate(() => window.CurbMulti.taken()), "no warm answer was taken, so this proves nothing").toBeGreaterThan(0);
+  expect(warm).toEqual(cold);
+  // EVERY MARKET HELD: a pool's address (getPool), and a quoter's price.
+  const MARKET = new RegExp(["getPool(address,address,uint24)", "quoteExactOutput(bytes,uint256)", "quoteExactInput(bytes,uint256)"].map((x) => sel(x).slice(2)).join("|"));
+  let held = 0;
+  const free = [];
+  await on.route((u) => u.href.startsWith(STATE.rpc), async (route) => {
+    if (MARKET.test(route.request().postData() || "")) {
+      held++;
+      await new Promise((r) => free.push(r));
+    }
+    await route.continue().catch(() => {});
+  });
+  await on.locator("#quoteGrid .qcard", { hasText: name }).first().click();
+  await expect(on.locator("#sumGrad")).toHaveText(grad, { timeout: 5_000 });
+  await expect.poll(() => held, "no market was asked, so this proves nothing").toBeGreaterThan(0);
+  for (const f of free) f();
+  expect(on.errors).toEqual([]);
+  await on.context().close();
+});
+
+/// THE PAIRS ON THE FRONT PAGE WAIT FOR NO CARD: they come from the site's own
+/// deployment.json. With the lens's page of launches held, the strip is there;
+/// and it is the same strip, chip for chip, once the cards and the counts are.
+test("the launches page shows its pairs before the first card is read, and keeps the chips when their counts come", async ({ page }) => {
+  test.setTimeout(90_000);
+  // THE STRIP SHOWS THE ASSETS config.js LISTS A FACTORY FOR, and this fork's
+  // factories are not Base's: the published ones are listed beside them.
+  const D = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "agents", "deployment.json"), "utf8"));
+  await useConfig(page, { factories: [...(await factories()), ...D.assets.map((a) => a.factory)] });
+  let free;
+  const gate = new Promise((r) => { free = r; });
+  let held = 0;
+  // AND THE COUNTS, held with the cards.
+  const counted = D.assets.find((a) => !a.hidden);
+  await page.route("**/sharing/8453/stats.json", async (route) => {
+    await gate;
+    const quote = counted.token.toLowerCase(), one = { quote, quoteDecimals: counted.decimals || 18 };
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schema: "curb.stats/1", chainId: 8453,
+      generatedAt: { block: 1, timestamp: 1 }, launches: { ["0x" + "11".repeat(20)]: one, ["0x" + "22".repeat(20)]: one },
+      totals: { [quote]: { decimals: one.quoteDecimals, launches: 2, graduated: 0 } } }) });
+  });
+  const LAUNCHES = sel("launchPage(uint256,uint256)").slice(2);
+  await page.route((u) => u.href.startsWith(STATE.rpc), async (route) => {
+    if ((route.request().postData() || "").includes(LAUNCHES)) { held++; await gate; }
+    await route.continue().catch(() => {});
+  });
+  await page.goto("/");
+  await expect(page.locator("#assetStrip")).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => held, "the cards were not held, so this proves nothing").toBeGreaterThan(0);
+  await expect(page.locator("#grid .launch")).toHaveCount(0);
+  const chips = page.locator("#assetChips .assetChip");
+  const names = await chips.evaluateAll((els) => els.map((e) => { e.dataset.first = "1"; return e.dataset.asset; }));
+  expect(names.length).toBeGreaterThan(5);
+  free();
+  await expect(page.locator("#grid .launch").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.assetChip[data-asset="' + counted.symbol + '"] span')).toHaveText("2", { timeout: 30_000 });
+  expect(await chips.evaluateAll((els) => els.map((e) => [e.dataset.asset, e.dataset.first])), "a chip was replaced").toEqual(names.map((n) => [n, "1"]));
+});

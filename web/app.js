@@ -2746,6 +2746,9 @@ async function claimStanding(quote, payer, who, callFn) {
 
 async function factoryContext() {
   const f = chainCfg.factory.toLowerCase();
+  // THE CACHE AS IT IS NOW: a read that ends after the endpoint was changed
+  // (which empties it) must not file the old endpoint's answer in the new one.
+  const mine = cache;
   // THE CACHE HOLDS WHAT CANNOT CHANGE. The platform policy can - the hook's
   // owner executes an announced change whenever the delay allows - so it is
   // read on every call and never cached, and neither is a failed read of it.
@@ -2753,7 +2756,39 @@ async function factoryContext() {
   // was open went unseen until a create was refused, and one dropped reply
   // blocked creating for the session behind advice ("Refresh") that could not
   // clear it.
-  if (cache[f]) return withPolicy(cache[f]);
+  if (mine[f]) return withPolicy(mine[f]);
+  // ON ITS WAY ALREADY (readTermsAhead): waited for, not asked again.
+  const ahead = termsAhead.cache === mine ? termsAhead.reads.get(f) : null;
+  if (ahead) { const got = await ahead; if (got) return withPolicy(got); }
+  const { base, keep } = await factoryTerms(f, call);
+  if (keep) mine[f] = base;
+  return withPolicy(base);
+}
+
+/// EVERY OFFERED ASSET'S TERMS, READ WHILE THE CREATOR IS STILL CHOOSING, so a
+/// pick waits for the platform's share alone and not for three rounds more.
+/// Only on the create form and on the site's own endpoint, where the reads are
+/// gathered: sixteen factories are half a dozen requests. Read by callAt, so
+/// none of it is noted for the next visit's warming (multicall.js). A read
+/// that fails is dropped, and the pick asks for itself as before.
+const termsAhead = { cache: null, reads: new Map() };
+function readTermsAhead(factories) {
+  const at = chainCfg.rpc;
+  if (TOKEN_VIEW || !Multi || !Multi.on(at)) return;
+  const mine = cache;
+  if (termsAhead.cache !== mine) { termsAhead.cache = mine; termsAhead.reads = new Map(); }
+  for (const a of factories) {
+    const f = String(a).toLowerCase();
+    if (mine[f] || termsAhead.reads.has(f)) continue;
+    termsAhead.reads.set(f, factoryTerms(f, (to, data) => callAt(at, to, data))
+      .then(({ base, keep }) => { if (keep && !mine[f]) mine[f] = base; return base; }, () => null)
+      .finally(() => { termsAhead.reads.delete(f); }));
+  }
+}
+
+/// WHAT A FACTORY FIXES FOR GOOD, read through `read`: { base, keep }, keep false
+/// where the asset's symbol was not answered and stands in as its address.
+async function factoryTerms(f, read) {
   // IN THREE ROUNDS, each read waiting only for what it needs: the factory's
   // own answers together (its registry, asset, Graduator and terms), then what
   // each of them leads to (the hook, the asset's decimals and symbol, the
@@ -2782,13 +2817,13 @@ async function factoryContext() {
   // its own, not a function it lacks, and throws too; so does a reply with
   // neither a result nor an error (rpcAt).
   const readOr0 = async (selector) => {
-    try { const w = words(await call(f, selector)); return w.length ? wordToBig(w[0]) : 0n; }
+    try { const w = words(await read(f, selector)); return w.length ? wordToBig(w[0]) : 0n; }
     catch (e) { if (lacksFunction(e)) return 0n; throw e; }
   };
   const [registry, quote, graduator, supply, threshold, maxDevBuyBps, phantomQuote] = await Promise.all([
-    call(f, SEL.registry).then((r) => oneAddress(r, `The factory's registry()`)),
-    call(f, SEL.quoteToken).then((r) => oneAddress(r, `The factory's quoteToken()`)),
-    call(f, SEL.graduator).then((r) => oneAddress(r, "The factory's graduator()")),
+    read(f, SEL.registry).then((r) => oneAddress(r, `The factory's registry()`)),
+    read(f, SEL.quoteToken).then((r) => oneAddress(r, `The factory's quoteToken()`)),
+    read(f, SEL.graduator).then((r) => oneAddress(r, "The factory's graduator()")),
     readOr0(SEL.factorySupply),
     readOr0(SEL.graduationThreshold),
     readOr0(SEL.maxDevBuyBps),
@@ -2803,13 +2838,13 @@ async function factoryContext() {
   // nothing - and offers no sharing: null. Any other failure throws, as the
   // terms above do, so a dropped reply is not cached as "no sharing here".
   const [hook, decimalsRaw, quoteSym, catalog] = await Promise.all([
-    call(registry, SEL.requiredHook).then((r) => oneAddress(r, `The registry's requiredHook()`)),
-    call(quote, SEL.decimals).then((r) => words(r)),
-    symbolOf(quote, (to, data) => call(to, data).catch((e) => {
+    read(registry, SEL.requiredHook).then((r) => oneAddress(r, `The registry's requiredHook()`)),
+    read(quote, SEL.decimals).then((r) => words(r)),
+    symbolOf(quote, (to, data) => read(to, data).catch((e) => {
       if (!isRevert(e)) symbolUnanswered = true;
       throw e;
     })),
-    call(graduator, SEL.sharingCatalog).then(
+    read(graduator, SEL.sharingCatalog).then(
       (r) => { const w = words(r); return w.length ? wordToAddress(w[0]) : null; },
       (e) => { if (!lacksFunction(e)) throw e; return null; },
     ),
@@ -2826,7 +2861,7 @@ async function factoryContext() {
   // terms above.
   let unwrapsWeth = false;
   try {
-    const w = words(await call(hook, SEL.hookWeth));
+    const w = words(await read(hook, SEL.hookWeth));
     unwrapsWeth = w.length > 0 && same(wordToAddress(w[0]), WETH);
   } catch (e) {
     if (!lacksFunction(e)) throw e;
@@ -2846,8 +2881,7 @@ async function factoryContext() {
     unwrapsWeth,
     graduator, catalog,
   };
-  if (!symbolUnanswered) cache[f] = base;
-  return withPolicy(base);
+  return { base, keep: !symbolUnanswered };
 }
 
 /// The factory's context plus the platform policy AS IT IS NOW.
@@ -3659,6 +3693,8 @@ function renderQuoteCards(groups) {
 /// Offers every quote asset the registry admits. Failure here is not fatal:
 /// the factory field still takes an address typed by hand, which is what it
 /// did before there was a picker.
+/// How long the form's own reads have the endpoint to themselves first.
+const TERMS_AHEAD_MS = 250;
 async function fillQuotePicker() {
   const sel = $("quotePick");
   // ONLY THE NEWEST FILL DRAWS, and only for the endpoint and source it was
@@ -3685,7 +3721,7 @@ async function fillQuotePicker() {
   const listFromLink = linkHeld("rpc") ||
     (fromFactory ? linkValues.factory !== undefined && !edited.factory : linkHeld("lens"));
   try {
-    const registry = oneAddress(await callAt(url, source, SEL.registry),
+    const registry = oneAddress(await displayAt(url, source, SEL.registry),
       fromFactory ? "The factory's registry()" : "The lens's registry()");
     if (!live()) return;
     const atUrl = (to, data) => displayAt(url, to, data);
@@ -3759,8 +3795,11 @@ async function fillQuotePicker() {
         cache = {};
         fillQuotePicker();
         refresh();
+        return;
       }
     }
+    // AFTER THE FORM'S OWN READS, which come first.
+    setTimeout(() => { if (live()) readTermsAhead(choices.map((c) => c.factory)); }, TERMS_AHEAD_MS);
   } catch (e) {
     // TYPING AN ADDRESS BY HAND STILL WORKS; what the list said is gone, and
     // the one line left says why when the reason is the registry's size.
@@ -4155,33 +4194,37 @@ function renderShare() {
 /// feed (prices.js usdPerQuote), with the feed's time on the row's tooltip;
 /// without a feed, or before it answers, the rows are hidden - never a guess.
 /// Asked once a minute at most per endpoint and asset; display only.
-const summaryUsd = { key: "", per: null, src: "", updatedAt: 0, at: 0, asking: null };
-function summaryUsdPer() {
-  if (!ctx || !ctx.quote || !window.CurbPrices) return null;
-  const key = (chainCfg.rpc || "") + "|" + String(ctx.quote).toLowerCase();
-  const fresh = summaryUsd.key === key && Date.now() - summaryUsd.at < 60 * 1000;
-  if (!fresh && !summaryUsd.asking) {
-    const dec = ctx.quoteDecimals;
-    summaryUsd.asking = window.CurbPrices.usdPerQuote({ call: (to, data) => call(to, data), quote: ctx.quote, decimals: dec })
-      .then((r) => Object.assign(summaryUsd, { key, per: r && r.per > 0 ? r.per : null, src: (r && r.src) || "",
+/// ONE ENTRY PER ENDPOINT AND ASSET: with one for the page, a pick made while the
+/// last asset's price was on its way waited for that one before its own was asked.
+const summaryUsd = new Map();   // "endpoint|asset" -> { per, src, updatedAt, at, asking }
+function askSummaryUsd(quote, decimals) {
+  if (!quote || !window.CurbPrices) return null;
+  const at = chainCfg.rpc || "";
+  const key = at + "|" + String(quote).toLowerCase();
+  let e = summaryUsd.get(key);
+  if (!e) { e = { per: null, src: "", updatedAt: 0, at: 0, asking: null }; summaryUsd.set(key, e); }
+  if (!e.asking && Date.now() - e.at >= 60 * 1000) {
+    e.asking = window.CurbPrices.usdPerQuote({ call: (to, data) => displayAt(at, to, data), quote, decimals })
+      .then((r) => Object.assign(e, { per: r && r.per > 0 ? r.per : null, src: (r && r.src) || "",
         updatedAt: (r && r.updatedAt) || 0, at: Date.now() }))
-      .catch(() => Object.assign(summaryUsd, { key, per: null, at: Date.now() }))
-      .finally(() => { summaryUsd.asking = null; renderSummaryUsd(); });
+      .catch(() => Object.assign(e, { per: null, at: Date.now() }))
+      .finally(() => { e.asking = null; renderSummaryUsd(); });
   }
-  return summaryUsd.key === key ? summaryUsd.per : null;
+  return e;
 }
 function renderSummaryUsd() {
   const rows = [["sumStartUsd", ctx && ctx.phantomQuote], ["sumGradUsd", ctx && ctx.threshold]];
   if (!$(rows[0][0])) return;
-  const per = summaryUsdPer();
-  const when = summaryUsd.updatedAt ? new Date(summaryUsd.updatedAt * 1000).toISOString().slice(11, 16) + " UTC" : "";
+  const price = ctx ? askSummaryUsd(ctx.quote, ctx.quoteDecimals) : null;
+  const per = price ? price.per : null;
+  const when = price && price.updatedAt ? new Date(price.updatedAt * 1000).toISOString().slice(11, 16) + " UTC" : "";
   for (const [id, raw] of rows) {
     const row = $(id + "Row");
     const usd = per && raw ? window.CurbPrices.toFloat(BigInt(raw), ctx.quoteDecimals) * per : NaN;
     row.hidden = !(usd > 0 && isFinite(usd));
     if (row.hidden) continue;
     $(id).textContent = "≈ $" + Math.round(usd).toLocaleString("en-US");
-    row.title = "In dollars by " + summaryUsd.src + (when ? ", its price at " + when : "") + ".";
+    row.title = "In dollars by " + price.src + (when ? ", its price at " + when : "") + ".";
   }
 }
 
@@ -4283,6 +4326,37 @@ function renderLaunchSummary() {
   if (window.CurbStudio && !TOKEN_VIEW) window.CurbStudio.render();
 }
 
+/// WHETHER THIS SITE'S ETH ROUTE CAN FILL A LAUNCH ON THE ASSET `here` IS FOR,
+/// asked and drawn by itself; never rejects. The line of another factory or
+/// endpoint is taken down first: its figures are in that asset, and it would
+/// stand under this one's name while the answer is on its way. The endpoint is
+/// the one this refresh read, to its end.
+async function drawDepth(here, stale) {
+  const el = $("quoteLiquidity");
+  const at = chainCfg.rpc;
+  const key = at + "|" + here.factory;
+  if (drawDepth.shown !== key) { el.hidden = true; drawDepth.shown = null; }
+  const draw = (threshold, res) => {
+    if (stale()) return;
+    showQuoteLiquidity(el, here, threshold, res);
+    drawDepth.shown = key;
+  };
+  const how = {
+    call: (to, data, signal, gas) => (!gas && !signal ? displayAt(at, to, data) : callAt(at, to, data, signal, gas)),
+    read: (method, params, signal) => rpcAt(at, method, params, signal),
+    rpc: at, quote: here.quote,
+  };
+  try {
+    const tw = words(await how.call(here.factory, SEL.graduationThreshold));
+    const threshold = tw.length ? wordToBig(tw[0]) : 0n;
+    draw(threshold, threshold > 0n ? await quoteLiquidityNote(how, threshold) : null);
+  } catch {
+    // A failed read must not take the page down with it: the rest of this
+    // panel is what a creator needs to act, and this line is advice.
+    draw(0n, null);
+  }
+}
+
 async function refresh(quiet) {
   // ONLY THE NEWEST REFRESH DRAWS - and from its FIRST await, not its tenth.
   // Refreshes overlap: a click, the end of an action, a picker change, a test.
@@ -4308,8 +4382,11 @@ async function refresh(quiet) {
   // supply drawn beside a factory address that no longer produced them
   // (round 5, S28). Callers check stale() first: an older refresh must not
   // wipe what a newer one drew.
+  let factoryGone = false;
   const noFactory = () => {
     noLaunch();
+    // NOR IS ITS DEPTH LINE DRAWN when its answer comes after this (drawDepth).
+    factoryGone = true;
     ctx = null;
     if ($("owedBox")) $("owedBox").hidden = true;
     quoteSym = "the quote asset";
@@ -4375,6 +4452,10 @@ async function refresh(quiet) {
   // of factory A stayed beside factory B's context (round 5, S28).
   let factoryDrawn = false;
   try {
+    // THE DOLLARS ASKED BESIDE THE TERMS where the asset is already known,
+    // rather than after them.
+    const terms = cache[chainCfg.factory.toLowerCase()];
+    if (terms && !TOKEN_VIEW) askSummaryUsd(terms.quote, terms.quoteDecimals);
     here = await factoryContext();
     if (stale()) return;
     // NO AWAIT BETWEEN HERE AND THE LABELS. ctx and the labels that name its
@@ -4411,21 +4492,12 @@ async function refresh(quiet) {
     // its code, once per endpoint and chain, which waited for all of this.
     const routerRead = routerReady({ rpc: chainCfg.rpc, read: rpc }).catch(() => {});
     // AND WHETHER THAT THRESHOLD CAN BE REACHED AT ALL. Read every refresh so
-    // it tracks the market rather than the day this was written.
-    try {
-      const tw = words(await call(here.factory, SEL.graduationThreshold));
-      const threshold = tw.length ? wordToBig(tw[0]) : 0n;
-      const res = threshold > 0n
-        ? await quoteLiquidityNote({ call, read: rpc, rpc: chainCfg.rpc, quote: here.quote }, threshold)
-        : null;
-      if (stale()) return;
-      showQuoteLiquidity($("quoteLiquidity"), here, threshold, res);
-    } catch {
-      // A failed read must not take the page down with it: the rest of this
-      // panel is what a creator needs to act, and this line is advice.
-      if (stale()) return;
-      showQuoteLiquidity($("quoteLiquidity"), here, 0n, null);
-    }
+    // it tracks the market rather than the day this was written. NOTHING BELOW
+    // WAITS FOR IT: it is one line of advice, and it asks two markets what a
+    // threshold costs - the card used to keep the last asset's name and
+    // figures until they had answered. Nor does this refresh: an action
+    // ends with one, and its buttons come back when that returns (guard).
+    refresh.depth = drawDepth(here, () => stale() || factoryGone);
 
     // The factory's half of the summary card changes with the asset, and so
     // does the tax split under the field - it names that asset.
@@ -5889,17 +5961,22 @@ async function renderCurveQuote() {
 /// WHICH POOLS EXIST BETWEEN TWO TOKENS, and what each holds of `of`. The
 /// custody figure is what decides the route: a pool cannot sell more of an
 /// asset than it holds, so the one holding more is the one a buyer can use.
+/// THE TIERS ASKED TOGETHER, each pool's balance once its address is known. One
+/// tier after another, and one pair of assets after another (v3Candidates),
+/// they were about twenty round trips end to end: two seconds on a fast line
+/// before the form showed the asset a creator had just picked, and more than
+/// six on a phone's (curbfun.xyz, 28 December 2026). None waits on another.
 async function v3PoolsBetween(how, a, b, of) {
-  const out = [];
-  for (const fee of V3_TIERS) {
+  const found = await Promise.all(V3_TIERS.map(async (fee) => {
     const poolWord = words(await how.call(
       V3_FACTORY, SEL.v3GetPool + encode([T.address, T.address, T.uint(24)], [a, b, fee]).slice(2)
     ))[0];
     const pool = wordToAddress(poolWord);
-    if (/^0x0{40}$/i.test(pool)) continue;
+    if (/^0x0{40}$/i.test(pool)) return null;
     const held = wordToBig(words(await how.call(of, SEL.balanceOf + pad32(pool)))[0] || "0x0");
-    out.push({ fee, pool, held });
-  }
+    return { fee, pool, held };
+  }));
+  const out = found.filter(Boolean);
   out.sort((x, y) => (y.held > x.held ? 1 : y.held < x.held ? -1 : 0));
   return out;
 }
@@ -5955,10 +6032,12 @@ async function v3Candidates(how) {
   const key = ((how.rpc || chainCfg.rpc || "") + "|" + (how.quote || "")).toLowerCase();
   if (candidateCache.has(key)) return candidateCache.get(key);
   try {
-    const direct = await v3PoolsBetween(how, WETH, how.quote, how.quote);
     const viaUsdc = routesThroughUsdc(how.quote);
-    const toQuote = viaUsdc ? await v3PoolsBetween(how, USDC, how.quote, how.quote) : [];
-    const toUsdc = viaUsdc ? await v3PoolsBetween(how, WETH, USDC, USDC) : [];
+    const [direct, toQuote, toUsdc] = await Promise.all([
+      v3PoolsBetween(how, WETH, how.quote, how.quote),
+      viaUsdc ? v3PoolsBetween(how, USDC, how.quote, how.quote) : [],
+      viaUsdc ? v3PoolsBetween(how, WETH, USDC, USDC) : [],
+    ]);
 
     // EVERY TIER THAT EXISTS IS A CANDIDATE, AND THE QUOTER DECIDES.
     //
@@ -10380,6 +10459,9 @@ async function init() {
     });
   }
   fillQuotePicker();
+  // WHAT ETH IS IN DOLLARS, beside the first reads: the form opens on the WETH
+  // pair unless a link says otherwise, and its figures wait for nothing else.
+  if (!TOKEN_VIEW && Multi && Multi.on(chainCfg.rpc)) askSummaryUsd(WETH, 18);
   // THE PICKER IS FILLED FROM THE CHAIN, and choosing one only fills the
   // factory field - the address stays visible and stays the thing that is
   // pinned before anything is sent.
@@ -10402,7 +10484,8 @@ async function init() {
     // 10 typed for ETH read as 10 cbBTC after the switch (the owner's report).
     resetDevBuy();
     saveCfg();
-    cache = {};
+    // THE TERMS ALREADY READ ARE KEPT: only the factory changed, and what is
+    // cached is by factory. Another endpoint or registry empties it (above).
     refresh();
   });
   // THE FORGET BUTTON lives inside the message line, which is redrawn whole on
@@ -10717,7 +10800,10 @@ async function init() {
 window.CurbApp = {
   // THE ASSETS A DESCRIPTION CAN NAME (a test reads them).
   describeAssets: () => describeAssets.map((a) => ({ ...a })),
-  init, refresh, createLaunch, curveAction, poolAction, completeGraduation, connect, resumePending,
+  init,
+  // DRAWN TO THE LAST LINE when it returns, the depth line included (drawDepth).
+  refresh: async (quiet) => { await refresh(quiet); await refresh.depth; },
+  createLaunch, curveAction, poolAction, completeGraduation, connect, resumePending,
   CANONICAL, canonicalComplaint, warnAboutWhere, normalizeLink,
   quoteBuy, quoteSell, quotePoolSwap, computeCurveQuote, computePoolQuote,
   // So a test can hold one quote's promise and let a newer one overtake it.

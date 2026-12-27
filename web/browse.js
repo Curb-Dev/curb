@@ -1814,6 +1814,22 @@ async function init() {
   state.rpc = rpc; state.lens = lens; state.rows = []; state.shown = 0;
   state.page = pageSize();
   say("Reading…");
+  // THE PAIRS AND THEIR COUNTS, FROM THE SITE'S OWN FILES: they wait for no card,
+  // and nothing on the chain but which chain it is. Started after the first
+  // cards, the strip was the last thing on the page to come up.
+  startStrip();
+  // THE BLOCK THE FIRST PAGE IS AT LEAST AS NEW AS (loadPage readAt), asked now:
+  // an older one is as true, and only has "Just bought" ask about more.
+  state.headAtOpen = rpcAt(rpc, "eth_blockNumber", []).catch(() => "0x0");
+  // AND WHAT ETH IS IN DOLLARS, which the featured card always asks: beside the
+  // first reads rather than after the cards. On the site's own endpoint, where
+  // they go out together.
+  if (heroWanted() && window.CurbMulti && window.CurbMulti.on(rpc)) {
+    usdRateFor(HERO_WETH).then((e) => {
+      refreshCards();
+      if (e && e.failed) setTimeout(ensureRates, USD_RETRY_MS + 50);
+    });
+  }
 
   // A CALL TO AN ADDRESS WITH NO CODE RETURNS "0x", NOT AN ERROR. Decoding
   // that would raise "Cannot convert 0x to a BigInt", which is what this page
@@ -1836,6 +1852,9 @@ async function init() {
     throw new Error(`the lens named ${state.registry} as its registry, but nothing answered there.`);
   }
   state.total = Number(BigInt(countRaw));
+  // THE STRIP'S ZEROES need the registry's count (statsWhole), and may have
+  // been drawn before it.
+  startStrip().then(drawStrip);
   return true;
 }
 
@@ -1865,7 +1884,9 @@ async function loadPage(gen) {
   if (count <= 0) return;
   // THE BLOCK THE RECORDS ARE AT LEAST AS NEW AS, read first: a buy from this
   // block on may not be in them, and "Just bought" reads such a launch again.
-  const readAt = parseInt(await rpcAt(state.rpc, "eth_blockNumber", []).catch(() => "0x0"), 16) || 0;
+  const early = state.headAtOpen;
+  state.headAtOpen = null;
+  const readAt = parseInt(await (early || rpcAt(state.rpc, "eth_blockNumber", []).catch(() => "0x0")), 16) || 0;
   // COLD: every row is stamped with readAt, which must be no newer than the
   // block the rows were read at - a warm answer was asked before readAt was.
   const raw = await callAt(state.rpc, state.lens, SIGS.launchPage + pad(start) + pad(count), undefined, true);
@@ -2098,7 +2119,9 @@ function assetCount(a) {
 }
 function startStrip() {
   if (strip.read) return strip.read;
-  strip.read = Promise.all([readAssets().catch(() => []), readStats()]).then(([assets]) => {
+  // THE ASSETS AS SOON AS THEY ARE KNOWN, their counts when stats.json and the
+  // registry's own count (statsWhole) are: neither holds up the other.
+  const listed = readAssets().catch(() => []).then((assets) => {
     strip.assets = assets.filter((a) => a.offered);
     strip.thresholds = new Map(assets.filter((a) => a.threshold).map((a) => [a.token, a.threshold]));
     const want = new URLSearchParams(location.search).get("asset");
@@ -2107,46 +2130,53 @@ function startStrip() {
     drawStrip();
     if (strip.asset && state.rows.length) render();
   });
+  strip.read = Promise.all([listed, readStats()]).then(() => { drawStrip(); });
   return strip.read;
+}
+/// ONE ASSET'S CHIP: its mark, its ticker, and the press that filters by it.
+function newChip(a) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.dataset.asset = a.symbol;
+  const img = document.createElement("img");
+  img.alt = "";
+  img.src = assetLogo(a.symbol);
+  img.addEventListener("error", () => img.remove());
+  const name = document.createElement("b");
+  name.textContent = displaySymbol(a.symbol);
+  b.append(img, name);
+  b.onclick = () => {
+    strip.asset = strip.asset === a.token ? "" : a.token;
+    const u = new URL(location.href);
+    if (strip.asset) u.searchParams.set("asset", a.symbol); else u.searchParams.delete("asset");
+    history.replaceState(null, "", u.pathname + u.search + u.hash);
+    drawStrip();
+    if (state.rows.length) render();
+  };
+  return b;
 }
 function drawStrip() {
   const box = $("assetStrip");
   if (!box) return;
   box.hidden = !strip.assets.length;
   if (!strip.assets.length) return;
+  // A CHIP ALREADY UP IS KEPT and only told what changed: the strip is drawn
+  // before its counts are known, and a chip replaced under a finger or the
+  // keyboard's focus loses the press.
+  const rail = $("assetChips");
+  const up = new Map([...rail.children].map((b) => [b.dataset.asset, b]));
   const chips = strip.assets.map((a) => {
-    const b = document.createElement("button");
-    b.type = "button";
+    const b = up.get(a.symbol) || newChip(a);
     b.className = "assetChip" + (strip.asset === a.token ? " on" : "");
-    b.dataset.asset = a.symbol;
     b.setAttribute("aria-pressed", strip.asset === a.token ? "true" : "false");
-    const img = document.createElement("img");
-    img.alt = "";
-    img.src = assetLogo(a.symbol);
-    img.addEventListener("error", () => img.remove());
-    const name = document.createElement("b");
-    name.textContent = displaySymbol(a.symbol);
-    b.append(img, name);
     const n = assetCount(a);
-    if (n !== null) {
-      const c = document.createElement("span");
-      c.textContent = n.toLocaleString("en-US");
-      b.append(c);
-    }
-    b.onclick = () => {
-      const focused = document.activeElement === b;
-      strip.asset = strip.asset === a.token ? "" : a.token;
-      const u = new URL(location.href);
-      if (strip.asset) u.searchParams.set("asset", a.symbol); else u.searchParams.delete("asset");
-      history.replaceState(null, "", u.pathname + u.search + u.hash);
-      drawStrip();
-      if (focused) $("assetChips").querySelector('[data-asset="' + a.symbol + '"]')?.focus({ preventScroll: true });
-      if (state.rows.length) render();
-    };
+    let c = b.querySelector("span");
+    if (n === null) { if (c) c.remove(); return b; }
+    if (!c) { c = document.createElement("span"); b.append(c); }
+    c.textContent = n.toLocaleString("en-US");
     return b;
   });
-  const rail = $("assetChips");
-  rail.replaceChildren(...chips);
+  if (chips.length !== rail.children.length || chips.some((b, i) => rail.children[i] !== b)) rail.replaceChildren(...chips);
   const toggle = $("pairToggle");
   toggle.hidden = chips.length < 2;
   if (toggle.getAttribute("aria-expanded") === "false") toggle.textContent = "All " + chips.length + " ↓";

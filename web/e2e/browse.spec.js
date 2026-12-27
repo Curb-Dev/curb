@@ -3027,7 +3027,7 @@ test("the asset strip lists the offered assets with their counts, filters the li
   // ORDER - and 0 for each the file leaves out, since it holds every launch.
   const chips = p.locator(".assetChip");
   expect(await chips.evaluateAll((els) => els.map((e) => e.dataset.asset))).toEqual(offered.map((a) => a.symbol));
-  expect(await counts(p)).toEqual(offered.map((a) => String((totals[a.token.toLowerCase()] || { launches: 0 }).launches)));
+  await expect.poll(() => counts(p)).toEqual(offered.map((a) => String((totals[a.token.toLowerCase()] || { launches: 0 }).launches)));
   await expect(p.locator("#assetNote")).toBeHidden();
   const before = await p.locator(".launch").count();
 
