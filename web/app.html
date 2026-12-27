@@ -416,8 +416,11 @@
      /token/0x... is this file with html.tokenView (the <head> script). The
      token view shows; the form, the settings and the long flow below hide -
      they stay in the page, because every button of the view presses one of
-     theirs (token.js). Laid out the way the owner asked: About, the creator's
-     fees, the swap beside the chart, the trades under both. */
+     theirs (token.js). THE SWAP BESIDE THE CHART COMES FIRST, then About, the
+     launch's community, the creator's fees and the trades - the section bar's
+     own order: under About and the fees (the order asked for first) the swap
+     began 550 px down, its button off a laptop's screen, and the bar opened
+     on Rewards (28 December 2026). */
   #tokenView { display: none; }
   /* hidden MEANS HIDDEN in the view: its rows and boxes set display, which
      outranks the browser's own [hidden] rule. */
@@ -491,7 +494,7 @@
   .tvFeeWho { margin: 0; font-size: 13px; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
   .tvFees #owedBox { margin-top: 12px; }
 
-  .tvGrid { display: grid; grid-template-columns: minmax(280px, 330px) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .tvGrid { display: grid; grid-template-columns: minmax(280px, 330px) minmax(0, 1fr); gap: 14px; align-items: start; margin: 0 0 14px; }
   .tvGrid > .tvCard { margin: 0; }
   .tvHead { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
   .tvImg { flex: none; width: 44px; height: 44px; border-radius: 12px; overflow: hidden; background: var(--panel2);
@@ -610,7 +613,8 @@
   .tvBar { flex: 1; height: 8px; border-radius: 999px; background: var(--panel2); overflow: hidden; }
   .tvBar i { display: block; height: 100%; width: 0; background: var(--paint); border-radius: 999px; }
 
-  .tvTradesCard { margin-top: 14px; }
+  /* the card above leaves the gap (.tvCard) */
+  .tvTradesCard { margin-top: 0; }
   .tvTabs { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
   .tvTabs button { padding: 7px 14px; border-radius: 999px; border: 0; background: transparent; color: var(--dim); font: inherit;
     font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -632,13 +636,11 @@
   .tvHistNote { margin: 10px 0 0; font-size: 11.5px; color: var(--dimmer); }
 
   @media (max-width: 900px) {
-    /* ON A PHONE THE SWAP COMES FIRST. The fees card is long, and above the
-       swap it pushed the one thing most people came for a screen down. */
+    /* ON A PHONE ABOUT STAYS ABOVE THE SWAP: it is short, and under the swap
+       and the chart it would be two screens down. */
     html.tokenView #tokenView { display: flex; flex-direction: column; }
-    #tokenView > .tvGrid { order: 2; }
-    #tokenView > #tvFees { order: 3; }
-    #tokenView > #tvShare { order: 3; }
-    #tokenView > .tvTradesCard { order: 4; }
+    #tokenView > .tvBack, #tokenView > .tvSections { order: -2; }
+    #tokenView > .tvAbout { order: -1; }
     .tvGrid { grid-template-columns: minmax(0, 1fr); }
     .tvFeeGrid { grid-template-columns: minmax(0, 1fr); }
     .tvStats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -667,9 +669,8 @@
   <div id="linkWarn" class="warn" hidden></div>
 
   <!-- A TOKEN'S OWN PAGE (/token/0x…). The same page, its token view: shown
-       only under html.tokenView (the <head> script), laid out the way the
-       owner asked - About, the creator's fees, the swap beside the chart, the
-       trades under both. token.js fills it from what app.js has read and from
+       only under html.tokenView (the <head> script), the swap beside the chart
+       first, then About, the creator's fees and the trades. token.js fills it from what app.js has read and from
        the chain's own records; every button in it presses one of app.js's own
        (#curveAct, #poolAct, #complete, the claims), so a trade made here goes
        through exactly the checks and records a trade made below does. -->
@@ -689,39 +690,6 @@
       <a href="#holders" data-sec="holders">Holders</a>
       <a href="#proposals" data-sec="proposals" hidden>Proposals</a>
     </nav>
-
-    <div class="tvCard tvAbout">
-      <div class="tvAboutMain">
-        <h2>About</h2>
-        <p class="tvDesc" id="tvDesc">—</p>
-      </div>
-      <div class="tvLinks" id="tvLinks"></div>
-      <div class="tvLinks tvSocial" id="tvSocial" hidden></div>
-    </div>
-
-    <!-- CREATOR FEES, TWO FIGURES AND ONE BUTTON (the owner's call, after PONS):
-         what the launch has earned its creator, and what that address can
-         claim now. Claim presses app.js's #claimAll, which sweeps the curve,
-         then claims the escrow and the hook - wherever the fees are. -->
-    <div class="tvCard tvFees" id="tvFees">
-      <h3>Creator fees</h3>
-      <div class="tvFeeGrid">
-        <div class="tvFeeBox"><b id="tvEarned">—</b><span id="tvEarnedNote">earned by this launch's creator</span></div>
-        <div class="tvFeeBox tvClaimBox">
-          <div class="tvClaimTop">
-            <div><b id="tvClaimable">—</b><span id="tvClaimableNote">claimable now</span></div>
-            <button type="button" class="tvClaimAct" id="tvClaimAct" hidden>Claim</button>
-          </div>
-          <span class="tvUnswept" id="tvUnswept" hidden></span>
-        </div>
-      </div>
-      <p class="tvFeeWho" id="tvFeeWho"></p>
-      <div id="tvOwedSlot"></div>
-      <!-- THE CREATOR'S HOLDER SHARING: the switch before it is thrown, the
-           lock's held fees and the principal's exit after. sharing-token.js. -->
-      <div id="tvCreatorShare"></div>
-    </div>
-
 
     <div class="tvGrid">
       <div class="tvCard tvSwap">
@@ -790,6 +758,15 @@
       </div>
     </div>
 
+    <div class="tvCard tvAbout">
+      <div class="tvAboutMain">
+        <h2>About</h2>
+        <p class="tvDesc" id="tvDesc">—</p>
+      </div>
+      <div class="tvLinks" id="tvLinks"></div>
+      <div class="tvLinks tvSocial" id="tvSocial" hidden></div>
+    </div>
+
     <!-- THE LAUNCH'S COMMUNITY AND UPDATES (community.js, drawn by token.js
          mountCommunity): what its creator posted from the creator wallet, as
          EAS attestations on Base, and the tools to post for the creator. -->
@@ -801,6 +778,29 @@
       <h2 class="cmPaneHead" id="tvUpdatesH">Updates</h2>
       <div class="cmPane" id="tvUpdatesBody"></div>
     </section>
+
+    <!-- CREATOR FEES, TWO FIGURES AND ONE BUTTON (the owner's call, after PONS):
+         what the launch has earned its creator, and what that address can
+         claim now. Claim presses app.js's #claimAll, which sweeps the curve,
+         then claims the escrow and the hook - wherever the fees are. -->
+    <div class="tvCard tvFees" id="tvFees">
+      <h3>Creator fees</h3>
+      <div class="tvFeeGrid">
+        <div class="tvFeeBox"><b id="tvEarned">—</b><span id="tvEarnedNote">earned by this launch's creator</span></div>
+        <div class="tvFeeBox tvClaimBox">
+          <div class="tvClaimTop">
+            <div><b id="tvClaimable">—</b><span id="tvClaimableNote">claimable now</span></div>
+            <button type="button" class="tvClaimAct" id="tvClaimAct" hidden>Claim</button>
+          </div>
+          <span class="tvUnswept" id="tvUnswept" hidden></span>
+        </div>
+      </div>
+      <p class="tvFeeWho" id="tvFeeWho"></p>
+      <div id="tvOwedSlot"></div>
+      <!-- THE CREATOR'S HOLDER SHARING: the switch before it is thrown, the
+           lock's held fees and the principal's exit after. sharing-token.js. -->
+      <div id="tvCreatorShare"></div>
+    </div>
 
     <!-- HOLDERS EARN THIS LAUNCH'S FEES: shown once its holder sharing is on,
          to everyone - the distributor, its figures, the payout in force, every

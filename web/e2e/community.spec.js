@@ -476,6 +476,15 @@ test("an empty section is hidden, each has its own address, and on a phone nothi
   await expect(quiet.locator("#tvStatus")).not.toHaveText("—", { timeout: 30_000 });
   await expect(quiet.locator("#tvSections")).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
   expect(await quiet.locator("#tvSections a:visible").evaluateAll((as) => as.map((a) => a.dataset.sec))).toEqual(["trade", "rewards", "holders"]);
+  // THE SWAP FIRST, AND ITS TAB MARKED: About and the fees above it put its
+  // button off a laptop's screen and opened the bar on Rewards.
+  await expect(quiet.locator("#tvSections [aria-current]")).toHaveAttribute("data-sec", "trade");
+  const top = (page, css) => page.locator(css).evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  const order = async (page) => (await Promise.all(["#tokenView .tvGrid", ".tvAbout", "#tvFees", ".tvTradesCard"].map(async (css) => [css, await top(page, css)])))
+    .sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+  expect(await order(quiet)).toEqual(["#tokenView .tvGrid", ".tvAbout", "#tvFees", ".tvTradesCard"]);
+  await quiet.setViewportSize({ width: 390, height: 844 });
+  expect(await order(quiet), "on a phone About, which is short, stays above the swap").toEqual([".tvAbout", "#tokenView .tvGrid", "#tvFees", ".tvTradesCard"]);
   await quiet.close();
 
   const p = await openPage(browser, tokenUrl(F.a.token, "#updates"), { viewport: { width: 375, height: 800 } });
