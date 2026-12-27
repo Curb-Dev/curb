@@ -30,10 +30,20 @@
 # (actions: write; no secret, no environment). A run asked for that way is the
 # one kind GITHUB_TOKEN may start. The concurrency group keeps at most one run
 # going and one waiting, and a newer waiting run replaces an older one, so two
-# chains (a scheduled run while one is waiting, say) fold back into one. The
-# schedule stays: it restarts the chain if a request fails. A workflow in a
-# public repository is switched off after 60 days without a commit to it; push
-# something or switch it back on in Actions (services/sharer/RUNBOOK.md).
+# chains (a scheduled run while one is waiting, say) fold back into one.
+#
+# AND IT STARTS THE STANDBY KEEPER AND THE VERIFIER (sharing-keeper.yml,
+# sharing-verify.yml), halfway through its wait, so that they run about as
+# often as they were written for and not while the index reads. GitHub ran
+# their schedules every 7 hours (median), up to 26 (28 December 2026): a
+# payout, and the check of it, that late, and that many blocks to read at once.
+# One waiting job for the three. Either one that cannot be started - it was
+# switched off, say - is a warning, and the chain goes on.
+#
+# THE SCHEDULES STAY: this one restarts the chain if a request fails, and the
+# other two run without this workflow. A workflow in a public repository is
+# switched off after 60 days without a commit to it; push something or switch
+# it back on in Actions (services/sharer/RUNBOOK.md).
 
 name: history-index
 
@@ -151,13 +161,17 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Wait nine minutes, then ask for the next run
+      - name: Start the keeper and the verifier, and after nine minutes the next run
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          sleep 540
+          sleep 270
+          for other in sharing-keeper.yml sharing-verify.yml; do
+            gh workflow run "$other" --ref "$BRANCH" || echo "::warning title=$other::not started by this run; its own schedule still runs it"
+          done
+          sleep 270
           for attempt in 1 2 3; do
             gh workflow run history-index.yml --ref "$BRANCH" && exit 0
             sleep 30

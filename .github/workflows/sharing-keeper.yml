@@ -1,7 +1,8 @@
 # Holder sharing: the STANDBY keeper (core v2 design D.2.9).
 #
 # The keeper host (the keeper PC, later a VPS) runs the primary keeper. This
-# job runs every 15 minutes and does nothing unless the primary is silent -
+# job runs about every 15 minutes - each history-index run starts one, GitHub
+# keeping its own schedule only a few times a day - and does nothing unless the primary is silent -
 # its heartbeat (ops/status.json in the data repo) older than 45 minutes, or
 # its last CLEAN tick older than that - AND it can take the lease
 # (ops/lease.json, taken by compare-and-swap on the blob sha). On-chain

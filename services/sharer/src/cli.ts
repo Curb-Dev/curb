@@ -37,6 +37,7 @@ import { writeAck } from './ops/acks.ts';
 import { Health, healthServer, listen } from './ops/server.ts';
 import { jsonLogger, errorText } from './ops/log.ts';
 import { redact, readJsonSecret } from './ops/secrets.ts';
+import { annotate } from './ops/annotate.ts';
 import { deliver, makeSinks, testAlert } from './ops/alerts.ts';
 import { writeProbe } from './ops/writeprobe.ts';
 import { ChainReader } from './chain/reader.ts';
@@ -216,6 +217,9 @@ export async function main(argv: string[], io: { out: (s: string) => void; err: 
       // A run by hand sees what the tick did, not only its alerts and exit code.
       const r = await runTick();
       io.out(JSON.stringify({ mode, ok: r.ok, error: r.error, ...r.status }, (_k, x) => (typeof x === 'bigint' ? x.toString() : x)));
+      // A RED RUN ON GITHUB SAYS WHY on its own page: the line above is in the
+      // step's log, which only someone signed in can read.
+      if (!r.ok) annotate('error', `sharing ${mode}`, r.error ?? 'the pass was not clean, and said no reason');
       return r.ok ? 0 : 1;
     }
 
@@ -249,6 +253,7 @@ export async function main(argv: string[], io: { out: (s: string) => void; err: 
     await new Promise<void>((r) => srv.close(() => r()));
     return 0;
   } catch (e) {
+    annotate('error', `curb-sharer ${argv[0] ?? ''}`.trim(), errorText(e));
     if (e instanceof ConfigError || e instanceof SetupError) {
       io.err(redact(errorText(e)));
       return 2;

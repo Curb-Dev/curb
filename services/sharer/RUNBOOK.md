@@ -28,8 +28,8 @@ line without the `\`.
 |---|---|---|---|
 | **keeper** (primary) | the keeper PC, in Docker Desktop (part 8.6); later a rented Linux server (part 8.7) | harvests income, publishes epochs, pushes payouts, pays its own gas fee | publisher, pusher |
 | **verifier** | the keeper PC, in Docker, with **other** RPC providers | re-checks every epoch and alerts you if one is wrong | none |
-| **standby keeper** | GitHub Actions, every 15 minutes | does the keeper's job only if the keeper PC has been silent for 45 minutes | publisher, standby pusher |
-| **verifier** (second) | GitHub Actions, every 15 minutes | the same checks, on GitHub's machines | none |
+| **standby keeper** | GitHub Actions, about every 15 minutes | does the keeper's job only if the keeper PC has been silent for 45 minutes | publisher, standby pusher |
+| **verifier** (second) | GitHub Actions, about every 15 minutes | the same checks, on GitHub's machines | none |
 | **guardian** | a **different** machine, run by a **different person** (part 10), **never** the keeper PC | re-checks every epoch and vetoes a wrong one within minutes | guardian (a vetoer) |
 
 How one epoch goes, when everything is healthy:
@@ -218,7 +218,8 @@ public. Do this before part 7, which commits the config to it.
    the guardian then pages only through its own alert sinks.
 
    **"NO KEEPER has finished a clean tick" while no primary keeper runs.**
-   GitHub runs the `*/15` sharing-keeper schedule far less often than asked:
+   Until each `history-index` run started one (part 9.3), GitHub ran the
+   `*/15` sharing-keeper schedule far less often than asked:
    from 19 November to 12 December 2026 its 60 runs all succeeded, about 9
    hours apart (median), up to 26 hours. With the default
    `verifier.keeperSilentAfterSec` (twice `lease.standbyAfterSec`, 1.5 hours)
@@ -226,8 +227,8 @@ public. Do this before part 7, which commits the config to it.
    December 2026 `deploy/sharer.json` sets it to **129,600 (36 hours)**. It
    is host-local (not in the public sharing config, no rules version). While
    no launch shares, nothing waits on a keeper. Before the first launch that
-   shares, run the primary keeper (part 8) and set it back to a few hours: a
-   standby that runs twice a day delays every epoch and payout by that much.
+   shares, run the primary keeper (part 8), or see in Actions that the standby
+   runs about every 15 minutes, and set it back to a few hours.
 
 ### 4.3 The site
 
@@ -1241,11 +1242,14 @@ server writes `ops/status.json`, and then delete the PC's secrets folder.
 
 Two workflows are in `.github/workflows/`:
 
-- `sharing-keeper.yml`: the standby keeper, every 15 minutes. It acts only
+- `sharing-keeper.yml`: the standby keeper, about every 15 minutes (each
+  `history-index` run starts one, part 9.3). It acts only
   when the keeper PC's heartbeat, or its last clean tick, is older than 45
   minutes **and** it can take the lease (`ops/lease.json`). Only one keeper
   ever writes at a time.
-- `sharing-verify.yml`: a verifier, every 15 minutes. It holds no key.
+- `sharing-verify.yml`: a verifier, about every 15 minutes, started the same
+  way. It holds no key. A red run says why on its own page, under
+  "Annotations", without signing in.
 
 Both run from the public code repository of part 4.1, and act only on its
 default branch (`main`, part 4.1) - the job compares the branch with the
@@ -1299,8 +1303,8 @@ and open the run:
 - `sharing-verify`: the "Verify every published epoch" step's last line is a
   JSON line with `"ok":true`.
 
-Then wait for one **scheduled** run of each (within 15 minutes) and check it
-the same way. Do this again after every change to the repository's settings.
+Then wait for the next run of each (within 20 minutes, started by
+`history-index`, part 9.3) and check it the same way. Do this again after every change to the repository's settings.
 
 ### 9.3 Things to know
 
@@ -1321,9 +1325,20 @@ the same way. Do this again after every change to the repository's settings.
   about every fifteen minutes, whatever the schedule does. The concurrency
   group keeps one run going and one waiting, so a scheduled run never doubles
   the chain, and the schedule restarts it if a request failed. To stop the
-  chain: Actions → `history-index` → "Disable workflow" (both stop). If GitHub
+  chain: Actions → `history-index` → "Disable workflow" (the schedule stops
+  too). If GitHub
   switched it off for 60 days without a commit, "Enable workflow", then "Run
   workflow" from `main` once, to start the chain again.
+- **AND `history-index` STARTS THE KEEPER AND THE VERIFIER.** GitHub ran their
+  own schedules every 7 hours (the median of each one's 100 runs before 28
+  December 2026), up to 26 hours. So `next` also asks for one run of
+  `sharing-keeper` and one of `sharing-verify`, halfway through its nine
+  minutes. A workflow you disabled stays disabled: `next` leaves a warning and
+  goes on. With `history-index` disabled, both go back to their own schedules.
+  The gap is also what a pass has to read: until 14 December 2026 the
+  verifier's runs took 2 to 5 minutes, and the 17 red ones among them had run
+  into `guardian.passTimeoutSec` (300 s), most of them 13 hours or more after
+  the run before. Since then a run takes about 35 seconds.
 - **IS THE INDEX UP TO DATE? READ `history/checked.json`, NOT `stats.json`.**
   `stats.json` is written only when a number changes, so on a quiet day its
   `generatedAt` is hours old and nothing is wrong.

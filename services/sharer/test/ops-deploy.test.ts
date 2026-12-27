@@ -192,7 +192,12 @@ test('history-index.yml: each run asks for the next after the index, passed or f
   assert.match(job, /\n    permissions:\n      actions: write\n    steps:/, 'only the right to start a workflow');
   assert.ok(!/secrets\.|environment:|_KEY|contents: write/.test(job), 'no secret, no environment, no key, no write to the repository');
   assert.match(job, /\n\s+GH_TOKEN: \$\{\{ github\.token \}\}\n/);
-  assert.match(job, /\n\s+sleep 540\n/, 'about fifteen minutes from one run to the next');
+  // nine minutes, the keeper and the verifier started halfway through them
+  const waits = [...job.matchAll(/\n {10}sleep (\d+)\n/g)].map((m) => Number(m[1]));
+  assert.deepEqual(waits, [270, 270], 'about fifteen minutes from one run to the next');
+  assert.match(job, /\n {10}sleep 270\n {10}for other in sharing-keeper\.yml sharing-verify\.yml; do\n {12}gh workflow run "\$other" --ref "\$BRANCH" \|\| echo "::warning [^\n]+\n {10}done\n {10}sleep 270\n/,
+    'one that cannot be started is a warning: the chain goes on');
+  for (const other of ['sharing-keeper.yml', 'sharing-verify.yml']) assert.match(wf(other), /\n  workflow_dispatch: \{\}\n/, other + ' can be started');
   assert.match(job, /\n\s+gh workflow run history-index\.yml --ref "\$BRANCH" && exit 0\n/, 'this workflow, on the default branch');
   assert.match(job, /\n\s+BRANCH: \$\{\{ github\.event\.repository\.default_branch \}\}\n/);
   assert.match(job, /\n\s+timeout-minutes: 15\n/);

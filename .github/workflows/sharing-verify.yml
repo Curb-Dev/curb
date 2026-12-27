@@ -1,10 +1,12 @@
 # Holder sharing: an independent VERIFIER on GitHub's machines (core v2
-# design D.2.7, D.2.9). Every 15 minutes it fetches every published epoch
+# design D.2.7, D.2.9). About every 15 minutes (each history-index run starts
+# one; GitHub keeps its own schedule only a few times a day) it fetches every published epoch
 # file by its IPFS URI and from the site, checks the sha256 against the chain,
 # recomputes the epoch on its own two providers and pages on any mismatch
 # with the Safe's veto and freeze calldata ready to sign. It also watches the
 # keepers' and the guardian's heartbeats in the data repo and pages when they
 # go stale. It holds NO key and never sends a transaction.
+# A red run says why on its own page, under "Annotations".
 # See services/sharer/RUNBOOK.md, part 9.
 
 name: sharing-verify

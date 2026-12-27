@@ -136,3 +136,38 @@ test('--getlogs-tries: a whole number from 1 to 10, for the modes that read hist
   const ok = await runCli(w, ['verify', '--once', '--getlogs-tries=9'], { ...w.raw, verifier: { guardianSilentAfterSec: 0 } });
   assert.equal(ok.code, 0, js(ok));
 });
+
+test('a --once run that is not clean says why on the GitHub run\'s own page, without the key in an endpoint; a clean one, and a run elsewhere, say nothing', async () => {
+  const said: string[] = [];
+  const was = console.log;
+  console.log = (l: string) => void said.push(String(l));
+  try {
+    const clean = await runCli(opsWorld(), ['verify', '--once'], undefined, { GITHUB_ACTIONS: 'true' });
+    assert.equal(clean.code, 0, js(clean));
+    assert.deepEqual(said, [], 'a clean pass has nothing to say');
+
+    const bad = opsWorld();
+    const rpc = bad.sim.rpc.bind(bad.sim);
+    (bad.sim as any).rpc = ((label: string) => {
+      const r = rpc(label);
+      return { ...r, request: async (q: any) => { if (q.method === 'eth_getLogs') throw new Error('no logs from https://user:hunter2@rpc.example/ today'); return r.request(q); } };
+    }) as typeof bad.sim.rpc;
+    const r = await runCli(bad, ['verify', '--once', '--getlogs-tries', '1'], undefined, { GITHUB_ACTIONS: 'true' });
+    assert.equal(r.code, 1, js(r));
+    assert.equal(said.length, 1, js(said));
+    assert.match(said[0], /^::error title=sharing verify::.*no logs from/);
+    assert.ok(!/hunter2/.test(said[0]), said[0]);
+
+    said.length = 0;
+    assert.equal((await runCli(bad, ['verify', '--once', '--getlogs-tries', '1'], undefined, { GITHUB_ACTIONS: '' })).code, 1);
+    assert.deepEqual(said, [], 'only on GitHub');
+
+    // a run that ends before its pass: a config it refuses
+    const raw = structuredClone(opsWorld().raw) as any;
+    raw.sharing.chainId = 'nonsense';
+    assert.equal((await runCli(opsWorld(), ['verify', '--once'], raw, { GITHUB_ACTIONS: 'true' })).code, 2);
+    assert.match(said[0] ?? '', /^::error title=curb-sharer verify::/);
+  } finally {
+    console.log = was;
+  }
+});
